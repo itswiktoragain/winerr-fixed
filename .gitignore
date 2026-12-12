@@ -1,0 +1,7 @@
+node_modules/
+dist/
+build/assets.json
+build/fonts.json
+build/gzip
+build/windows/*_assets.json
+build/windows/*_assets.png

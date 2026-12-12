@@ -4,8 +4,9 @@
   "description": "A fast and accurate Windows fake error messages generator based on HTML5 Canvas",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
-    "start": "node index.js"
+    "test": "node --test",
+    "start": "node index.js",
+    "build:pages": "node scripts/build-pages.js"
   },
   "keywords": [],
   "author": "shikoshib",
@@ -14,5 +15,8 @@
     "cookie-parser": "^1.4.6",
     "express": "^4.18.2",
     "jimp": "^1.6.0"
+  },
+  "engines": {
+    "node": ">=18"
   }
 }

@@ -71,7 +71,7 @@
         // Set the language cookie for 100 years
         var expirationDate = new Date();
         expirationDate.setFullYear(expirationDate.getFullYear() + 100);
-        document.cookie=`winerrLang=${chosenLang}; expires=${expirationDate.toUTCString()}; path=/`;
+        document.cookie=`winerrLang=${chosenLang}; expires=${expirationDate.toUTCString()}; path=/; SameSite=Lax`;
         location.reload();
             '>
             <option value="en">English</option>
@@ -84,7 +84,7 @@
         <div class="controls">
             <div class="winerr-cards-container">
                 <div class="generate-wrapper">
-                    <button class="generate">((btn-generate))</button>
+                    <button class="generate" disabled>((btn-generate))</button>
                 </div>
                 <div class="card-winerr">
                     <div class="selector">
@@ -114,7 +114,7 @@
                     </div>
                     <div class="selector">
                         <label for="err-desc">((err-content)):</label>
-                        <textarea type="text" id="err-desc" name="err-desc"></textarea>
+                        <textarea id="err-desc" name="err-desc"></textarea>
                     </div>
                     <div class="selector">
                         <label for="icon">((icon-id)):</label>
@@ -150,7 +150,7 @@
                         </div>
                         <div class="btn2rec">
                             <input type="checkbox" id="btn2-rec" name="btn2-rec">
-                            <label id="btn2rec-label" l for="btn2-rec">((btn-recommended))</label>
+                            <label id="btn2rec-label" for="btn2-rec">((btn-recommended))</label>
                         </div>
                     </div>
                 </div>

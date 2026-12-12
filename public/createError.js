@@ -1,99 +1,81 @@
 async function createError(system, title, content, iconID, button1, button2, button3, crossDisabled, color, gradientPrimaryColor, gradientSecondaryColor) {
-    if (!iconID || iconID < 1) iconID = 1;
-    if (iconID > Number(icon.max)) iconID = Number(icon.max);
-    if (!button2 || !button2.name) button2 = null;
-    if (!button3 || !button3.name) button3 = null;
+    const sysName = system === "win98" ? "win95" : system === "win3" ? "win31" : system;
+    const iconSystem = system === "winvista" ? "win7" : system === "win3" ? "win31" : system;
+    if (!systems[system] || !assetsArray[sysName] || !assetsArray[iconSystem]) {
+        throw new Error("Unsupported Windows version: " + system);
+    }
+    const assets = assetsArray[sysName].assets;
+    const iconAssets = assetsArray[iconSystem].assets;
+    const iconIds = Object.keys(iconAssets).filter(key => key.startsWith("i-"))
+        .map(key => Number(key.slice(2))).sort((a, b) => a - b);
+    if (!iconIds.length) throw new Error("No icons available for " + system);
+    iconID = Math.trunc(Number(iconID));
+    if (!Number.isFinite(iconID)) iconID = iconIds[0];
+    iconID = Math.max(iconIds[0], Math.min(iconIds[iconIds.length - 1], iconID));
+    if (!iconAssets["i-" + iconID]) iconID = iconIds.reduce((a, b) =>
+        Math.abs(b - iconID) < Math.abs(a - iconID) ? b : a);
+    let iconInfo = iconAssets["i-" + iconID];
 
+    title = String(title ?? "").replace(/[\r\n\t]/g, " ");
+    content = String(content ?? "").replace(/\r\n?/g, "\n").replace(/\t/g, "    ");
+    let buttons = [button1, button2, button3].filter(b => b && b.name)
+        .slice(0, systems[system].button3Allowed ? 3 : 2)
+        .map(b => ({ ...b, name: String(b.name).replace(/[\r\n\t]/g, " ") }));
+    let recommended = false;
+    buttons = buttons.map(b => {
+        const rec = Boolean(b.rec && !b.disabled && !recommended);
+        if (rec) recommended = true;
+        return { ...b, rec };
+    });
+    if (["winvista", "win7", "win8", "win10", "win11"].includes(system)) buttons.reverse();
+    [button1 = { name: "", disabled: false, rec: false }, button2 = null, button3 = null] = buttons;
+    crossDisabled = Boolean(crossDisabled && systems[system].cross);
     let canvas;
 
-    let sysName = system;
-    if (system == "win98") sysName = "win95";
-    if (system == "win3") sysName = "win31";
-    let assets = assetsArray[sysName].assets;
+    function loadImageCallback(img, src) {
+        return new Promise((resolve, reject) => {
+            if (typeof src !== "string" || !src) {
+                reject(new Error("Missing image data"));
+                return;
+            }
+            img.onload = () => resolve(img);
+            img.onerror = () => reject(new Error("Could not decode an image asset"));
+            img.src = "data:image/png;base64," + src;
+        });
+    }
 
-    let assetsSysName = sysName;
-    if (sysName == "winvista") assetsSysName = "win7";
-    let iconInfo = assetsArray[assetsSysName].assets[`i-${iconID}`];
+    function glyph(map, key) {
+        const result = map[key] || map[9633] || map[63] || map[32];
+        if (!result) throw new Error("Missing fallback glyph in font atlas");
+        return result;
+    }
 
-    async function loadImageCallback(img, src) {
-        img.src = `data:image/png;base64,${src}`;
-        img.onload = () => {
-            return;
-        };
-    };
+    function hasEmoji(char) {
+        const atlas = { win8: "EMOJI_8", win10: "EMOJI_10", win11: "EMOJI_11" }[system];
+        return Boolean(atlas && fonts[atlas].regular.info[char]);
+    }
 
     let assetsSS = new Image();
     await loadImageCallback(assetsSS, assetsArray[sysName].src);
 
     let iconSS;
-    if (system == "win98") {
+    if (iconSystem !== sysName) {
         iconSS = new Image();
-        await loadImageCallback(iconSS, assetsArray.win98.src);
-        iconInfo = assetsArray.win98.assets[`i-${iconID}`];
-    }
-
-    let osToFixBtns = ["winvista", "win7", "win8", "win10", "win11"];
-    if (osToFixBtns.includes(system)) {
-        let btn1 = button1;
-        if (button3) {
-            button1 = button3;
-            button3 = btn1;
-        } else if (button2 && !button3) {
-            button1 = button2;
-            button2 = btn1;
-        }
-    }
-
-    if (button2) {
-        if (!button1.name && button2.name) {
-            button1 = button2;
-            button2 = null;
-        }
-    }
-    if (button3 && button2) {
-        if (!button1.name && button2.name && button3.name) {
-            button1 = button2;
-            button2 = button3;
-            button3 = null;
-        }
-    }
-    if (button3 && !button2) {
-        if (button1.name && button3.name) {
-            button2 = button3;
-            button3 = null;
-        }
-        if (!button1.name && button3.name) {
-            button1 = button3;
-            button2 = null;
-            button3 = null;
-        }
+        await loadImageCallback(iconSS, assetsArray[iconSystem].src);
     }
 
     function drawColorBitmap(ctx, spriteSheet, x, y, charsWidth, fillStyle, charData) {
+        if (!charData.w || !charData.h) return;
         const charCanvas = document.createElement("canvas");
-        const charCtx = charCanvas.getContext("2d", { willReadFrequently: true });
         charCanvas.width = charData.w;
         charCanvas.height = charData.h;
-
-        charCtx.drawImage(spriteSheet, charData.x, charData.y, charData.w, charData.h, 0, 0, charData.w, charData.h)
-
-        const bitmapCanvas = document.createElement("canvas");
-        const bitmapCtx = bitmapCanvas.getContext("2d");
-        bitmapCanvas.width = ctx.canvas.width;
-        bitmapCanvas.height = ctx.canvas.height;
-
-        bitmapCtx.fillStyle = fillStyle;
-
-        for (let i = 0; i < charCanvas.height; i++) {
-            for (let j = 0; j < charCanvas.width; j++) {
-                const charImgData = charCtx.getImageData(j, i, 1, 1);
-                if (charImgData.data[3] == 0) continue;
-                bitmapCtx.globalAlpha = charImgData.data[3] / 255;
-                bitmapCtx.fillRect(x + charsWidth + j, y + i, 1, 1);
-            }
-        }
-
-        ctx.drawImage(bitmapCanvas, 0, 0);
+        const charCtx = charCanvas.getContext("2d");
+        charCtx.drawImage(spriteSheet, charData.x, charData.y, charData.w, charData.h,
+            0, 0, charData.w, charData.h);
+        charCtx.globalCompositeOperation = "source-in";
+        charCtx.fillStyle = fillStyle;
+        charCtx.fillRect(0, 0, charCanvas.width, charCanvas.height);
+        ctx.drawImage(charCanvas, x + charsWidth, y);
     }
 
     async function win1() {
@@ -106,15 +88,15 @@ async function createError(system, title, content, iconID, button1, button2, but
 
         let symbolCodes = fonts["Fixedsys"]["bold"];
         title = title.replaceAll(" ", " ");
-        title.split("").forEach(char => {
-            let arrayChar = symbolCodes.info[char.charCodeAt(0)];
+        _.split(title, "").forEach(char => {
+            let arrayChar = symbolCodes.info[char.codePointAt(0)];
             if (!arrayChar) title = title.replaceAll(char, "?");
         })
 
         content = content.replaceAll(" ", " ");
-        content.split("").forEach(char => {
+        _.split(content, "").forEach(char => {
             if (char == "\n") return;
-            let arrayChar = symbolCodes.info[char.charCodeAt(0)];
+            let arrayChar = symbolCodes.info[char.codePointAt(0)];
             if (!arrayChar) content = content.replaceAll(char, "?");
         })
 
@@ -127,12 +109,12 @@ async function createError(system, title, content, iconID, button1, button2, but
         await loadImageCallback(Fixedsys, fonts.Fixedsys.bold.src);
 
         async function drawBitmaps(ctx, content, x, y, a) {
-            let chars = content.split("");
+            let chars = _.split(content, "");
             let charsWidth = 0;
             let symbolsData = fonts.Fixedsys.bold.info;
             for (const char of chars) {
-                let charData = symbolsData[char.charCodeAt(0)];
-                ctx.globalAlpha = a;
+                let charData = glyph(symbolsData, char.codePointAt(0));
+                ctx.globalAlpha = a ?? 1;
                 if (whiteText) {
                     drawColorBitmap(ctx, Fixedsys, x, y, charsWidth, "white", charData);
                 } else {
@@ -156,8 +138,8 @@ async function createError(system, title, content, iconID, button1, button2, but
 
                         if (testBitmaps(word) > maxWidth) {
                             let testword = "";
-                            for (let letter of word) {
-                                if (testBitmaps(`${testline}${testword}`) > maxWidth) {
+                            for (let letter of _.split(word, "")) {
+                                if (testBitmaps(`${testline}${testword}${letter}`) > maxWidth) {
                                     lines.push(`${testline}${testword}`.trim());
                                     testline = "";
                                     testword = "";
@@ -375,9 +357,9 @@ async function createError(system, title, content, iconID, button1, button2, but
 
         let symbolCodes = fonts.MSSansSerif.bold;
         content = content.replaceAll(" ", " ");
-        content.split("").forEach(char => {
+        _.split(content, "").forEach(char => {
             if (char == "\n") return;
-            let arrayChar = vgasysr.info[char.charCodeAt(0)];
+            let arrayChar = vgasysr.info[char.codePointAt(0)];
             if (!arrayChar && !MSUIGothicRegex.test(char)) {
                 title = title.replaceAll(char, "?");
                 content = content.replaceAll(char, "?");
@@ -385,22 +367,22 @@ async function createError(system, title, content, iconID, button1, button2, but
         });
 
         if (button1) {
-            button1.name.split("").forEach(char => {
-                let arrayChar = symbolCodes.info[char.charCodeAt(0)];
+            _.split(button1.name, "").forEach(char => {
+                let arrayChar = symbolCodes.info[char.codePointAt(0)];
                 if (!arrayChar && !MSUIGothicRegex.test(char)) button1.name = button1.name.replaceAll(char, "□");
             })
         }
 
         if (button2) {
-            button2.name.split("").forEach(char => {
-                let arrayChar = symbolCodes.info[char.charCodeAt(0)];
+            _.split(button2.name, "").forEach(char => {
+                let arrayChar = symbolCodes.info[char.codePointAt(0)];
                 if (!arrayChar && !MSUIGothicRegex.test(char)) button2.name = button2.name.replaceAll(char, "□");
             })
         }
 
         if (button3) {
-            button3.name.split("").forEach(char => {
-                let arrayChar = symbolCodes.info[char.charCodeAt(0)];
+            _.split(button3.name, "").forEach(char => {
+                let arrayChar = symbolCodes.info[char.codePointAt(0)];
                 if (!arrayChar && !MSUIGothicRegex.test(char)) button3.name = button3.name.replaceAll(char, "□");
             })
         }
@@ -424,13 +406,13 @@ async function createError(system, title, content, iconID, button1, button2, but
         }
 
         async function drawBitmaps(ctx, content, x, y, a) {
-            let chars = content.split("");
+            let chars = _.split(content, "");
             let charsWidth = 0;
             let symbolsData;
             for (const char of chars) {
                 symbolsData = MSUIGothicRegex.test(char) ? fonts.MSGothic.regular.info : vgasysr.info;
-                let charData = symbolsData[char.charCodeAt(0)];
-                ctx.globalAlpha = a;
+                let charData = glyph(symbolsData, char.codePointAt(0));
+                ctx.globalAlpha = a ?? 1;
                 drawColorBitmap(ctx, MSUIGothicRegex.test(char) ? MSGothic : vgasysrSS, x, y, charsWidth, ctx.fillStyle, charData);
                 ctx.globalAlpha = 1;
                 charsWidth += charData.w + (MSUIGothicRegex.test(char) ? 2 : 1);
@@ -449,8 +431,8 @@ async function createError(system, title, content, iconID, button1, button2, but
 
                         if (testBitmaps(word, true, false, true) > maxWidth) {
                             let testword = "";
-                            for (let letter of word) {
-                                if (testBitmaps(`${testline}${testword}`, true, false, true) > maxWidth) {
+                            for (let letter of _.split(word, "")) {
+                                if (testBitmaps(`${testline}${testword}${letter}`, true, false, true) > maxWidth) {
                                     lines.push(`${testline}${testword}`.trim());
                                     testline = "";
                                     testword = "";
@@ -560,10 +542,11 @@ async function createError(system, title, content, iconID, button1, button2, but
         let minimize = assets.minimize;
         ctx.drawImage(assetsSS, minimize.x, minimize.y, minimize.w, minimize.h, 6, 5, minimize.w, minimize.h);
 
-        for (let i = 1; i <= title.length; i++) {
-            let chunkWidth = testBitmaps(title.slice(0, i), true, false, true);
+        const titleChars = _.split(title, "");
+        for (let i = 1; i <= titleChars.length; i++) {
+            let chunkWidth = testBitmaps(titleChars.slice(0, i).join(""), true, false, true);
             if (chunkWidth + 81 > canvas.width) {
-                title = `${title.slice(0, i).trim()}…`;
+                title = `${titleChars.slice(0, i).join("").trim()}…`;
                 break;
             }
         }
@@ -721,37 +704,37 @@ async function createError(system, title, content, iconID, button1, button2, but
     async function win31() {
         let vgasysr = fonts.vgasysr.bold;
         title = title.replaceAll(" ", " ")
-        title.split("").forEach(char => {
-            let arrayChar = vgasysr.info[char.charCodeAt(0)];
+        _.split(title, "").forEach(char => {
+            let arrayChar = vgasysr.info[char.codePointAt(0)];
             if (!arrayChar && !MSUIGothicRegex.test(char)) title = title.replaceAll(char, "?");
         });
 
         let symbolCodes = fonts.MSSansSerif.bold;
         content = content.replaceAll(" ", " ")
-        let chars = content.split("");
+        let chars = _.split(content, "");
         chars.forEach(char => {
             if (char == "\n") return;
-            let arrayChar = symbolCodes.info[char.charCodeAt(0)];
+            let arrayChar = symbolCodes.info[char.codePointAt(0)];
             if (!arrayChar && !MSUIGothicRegex.test(char)) content = content.replaceAll(char, "?");
         })
 
         if (button1) {
-            button1.name.split("").forEach(char => {
-                let arrayChar = symbolCodes.info[char.charCodeAt(0)];
+            _.split(button1.name, "").forEach(char => {
+                let arrayChar = symbolCodes.info[char.codePointAt(0)];
                 if (!arrayChar && !MSUIGothicRegex.test(char)) button1.name = button1.name.replaceAll(char, "□");
             })
         }
 
         if (button2) {
-            button2.name.split("").forEach(char => {
-                let arrayChar = symbolCodes.info[char.charCodeAt(0)];
+            _.split(button2.name, "").forEach(char => {
+                let arrayChar = symbolCodes.info[char.codePointAt(0)];
                 if (!arrayChar && !MSUIGothicRegex.test(char)) button2.name = button2.name.replaceAll(char, "□");
             })
         }
 
         if (button3) {
-            button3.name.split("").forEach(char => {
-                let arrayChar = symbolCodes.info[char.charCodeAt(0)];
+            _.split(button3.name, "").forEach(char => {
+                let arrayChar = symbolCodes.info[char.codePointAt(0)];
                 if (!arrayChar && !MSUIGothicRegex.test(char)) button3.name = button3.name.replaceAll(char, "□");
             })
         }
@@ -779,13 +762,13 @@ async function createError(system, title, content, iconID, button1, button2, but
         }
 
         async function drawBitmaps(ctx, content, x, y, a) {
-            let chars = content.split("");
+            let chars = _.split(content, "");
             let charsWidth = 0;
             let symbolsData;
             for (const char of chars) {
                 symbolsData = MSUIGothicRegex.test(char) ? fonts.MSGothic.regular.info : symbolCodes.info;
-                let charData = symbolsData[char.charCodeAt(0)];
-                ctx.globalAlpha = a;
+                let charData = glyph(symbolsData, char.codePointAt(0));
+                ctx.globalAlpha = a ?? 1;
                 ctx.drawImage(MSUIGothicRegex.test(char) ? MSGothic : MSSansSerif, charData.x, charData.y, charData.w, charData.h, x + charsWidth, y, charData.w, charData.h);
                 ctx.globalAlpha = 1;
                 charsWidth += charData.w + (MSUIGothicRegex.test(char) ? 2 : 1);
@@ -793,12 +776,12 @@ async function createError(system, title, content, iconID, button1, button2, but
         }
 
         async function drawTitle(ctx, content, x, y) {
-            let chars = content.split("");
+            let chars = _.split(content, "");
             let charsWidth = 0;
             let symbolsData;
             for (const char of chars) {
                 symbolsData = MSUIGothicRegex.test(char) ? fonts.MSGothic.regular.info : vgasysr.info;
-                let charData = symbolsData[char.charCodeAt(0)];
+                let charData = glyph(symbolsData, char.codePointAt(0));
                 drawColorBitmap(ctx, MSUIGothicRegex.test(char) ? MSGothic : vgasysrSS, x, y, charsWidth, "white", charData);
                 charsWidth += charData.w + (MSUIGothicRegex.test(char) ? 2 : 1);
             }
@@ -816,8 +799,8 @@ async function createError(system, title, content, iconID, button1, button2, but
 
                         if (testBitmaps(word, true) > maxWidth) {
                             let testword = "";
-                            for (let letter of word) {
-                                if (testBitmaps(`${testline}${testword}`, true) > maxWidth) {
+                            for (let letter of _.split(word, "")) {
+                                if (testBitmaps(`${testline}${testword}${letter}`, true) > maxWidth) {
                                     lines.push(`${testline}${testword}`.trim());
                                     testline = "";
                                     testword = "";
@@ -929,10 +912,11 @@ async function createError(system, title, content, iconID, button1, button2, but
             y += lineHeight + (MSUIGothicRegex.test(line) ? 7 : 0);
         }
 
-        for (let i = 1; i <= title.length; i++) {
-            let chunkWidth = testBitmaps(title.slice(0, i), true, false, true);
+        const titleChars = _.split(title, "");
+        for (let i = 1; i <= titleChars.length; i++) {
+            let chunkWidth = testBitmaps(titleChars.slice(0, i).join(""), true, false, true);
             if (chunkWidth + 70 > canvas.width) {
-                title = `${title.slice(0, i).trim()}…`;
+                title = `${titleChars.slice(0, i).join("").trim()}…`;
                 break;
             }
         }
@@ -1079,36 +1063,36 @@ async function createError(system, title, content, iconID, button1, button2, but
     async function win9x() {
         let symbolCodes = fonts.MSSansSerif.regular;
         title = title.replaceAll(" ", " ");
-        title.split("").forEach(char => {
-            let arrayChar = symbolCodes.info[char.charCodeAt(0)];
+        _.split(title, "").forEach(char => {
+            let arrayChar = symbolCodes.info[char.codePointAt(0)];
             if (!arrayChar && !MSUIGothicRegex.test(char)) title = title.replaceAll(char, "□");
         })
 
         content = content.replaceAll(" ", " ");
-        let chars = content.split("");
+        let chars = _.split(content, "");
         chars.forEach(char => {
             if (char == "\n") return;
-            let arrayChar = symbolCodes.info[char.charCodeAt(0)];
+            let arrayChar = symbolCodes.info[char.codePointAt(0)];
             if (!arrayChar && !MSUIGothicRegex.test(char)) content = content.replaceAll(char, "□");
         })
 
         if (button1) {
-            button1.name.split("").forEach(char => {
-                let arrayChar = symbolCodes.info[char.charCodeAt(0)];
+            _.split(button1.name, "").forEach(char => {
+                let arrayChar = symbolCodes.info[char.codePointAt(0)];
                 if (!arrayChar && !MSUIGothicRegex.test(char)) button1.name = button1.name.replaceAll(char, "□");
             })
         }
 
         if (button2) {
-            button2.name.split("").forEach(char => {
-                let arrayChar = symbolCodes.info[char.charCodeAt(0)];
+            _.split(button2.name, "").forEach(char => {
+                let arrayChar = symbolCodes.info[char.codePointAt(0)];
                 if (!arrayChar && !MSUIGothicRegex.test(char)) button2.name = button2.name.replaceAll(char, "□");
             })
         }
 
         if (button3) {
-            button3.name.split("").forEach(char => {
-                let arrayChar = symbolCodes.info[char.charCodeAt(0)];
+            _.split(button3.name, "").forEach(char => {
+                let arrayChar = symbolCodes.info[char.codePointAt(0)];
                 if (!arrayChar && !MSUIGothicRegex.test(char)) button3.name = button3.name.replaceAll(char, "□");
             })
         }
@@ -1141,7 +1125,7 @@ async function createError(system, title, content, iconID, button1, button2, but
         }
 
         async function drawBitmaps(ctx, content, x, y, isBold = false, a) {
-            let chars = content.split("");
+            let chars = _.split(content, "");
             let charsWidth = 0;
             let spriteSheet;
             if (isBold) {
@@ -1170,8 +1154,8 @@ async function createError(system, title, content, iconID, button1, button2, but
                     symbolsData = isBold ? fonts.MSSansSerif.bold.info : fonts.MSSansSerif.regular.info;
                 }
 
-                let charData = symbolsData[char.charCodeAt(0)];
-                ctx.globalAlpha = a;
+                let charData = glyph(symbolsData, char.codePointAt(0));
+                ctx.globalAlpha = a ?? 1;
 
                 const preShift = shift[fontface][char] ? Number(shift[fontface][char].split(",")[0]) : 0;
                 const postShift = shift[fontface][char] ? Number(shift[fontface][char].split(",")[1]) : 0;
@@ -1200,8 +1184,8 @@ async function createError(system, title, content, iconID, button1, button2, but
 
                         if (testBitmaps(word) > maxWidth) {
                             let testword = "";
-                            for (let letter of word) {
-                                if (testBitmaps(`${testline}${testword}`) > maxWidth) {
+                            for (let letter of _.split(word, "")) {
+                                if (testBitmaps(`${testline}${testword}${letter}`) > maxWidth) {
                                     lines.push(`${testline}${testword}`.trim());
                                     testline = "";
                                     testword = "";
@@ -1324,10 +1308,11 @@ async function createError(system, title, content, iconID, button1, button2, but
 
         ctx.drawImage(system == "win98" ? iconSS : assetsSS, iconInfo.x, iconInfo.y, iconInfo.w, iconInfo.h, 13, 32, 34, 34);
 
-        for (let i = 1; i <= title.length; i++) {
-            let chunkWidth = testBitmaps(title.slice(0, i), true);
+        const titleChars = _.split(title, "");
+        for (let i = 1; i <= titleChars.length; i++) {
+            let chunkWidth = testBitmaps(titleChars.slice(0, i).join(""), true);
             if (chunkWidth + 40 > canvas.width) {
-                title = `${title.slice(0, i).trim()}...`;
+                title = `${titleChars.slice(0, i).join("").trim()}...`;
                 break;
             }
         }
@@ -1528,36 +1513,36 @@ async function createError(system, title, content, iconID, button1, button2, but
     async function win2k() {
         let symbolCodes = fonts.Tahoma.regular;
         title = title.replaceAll(" ", " ");
-        title.split("").forEach(char => {
-            let arrayChar = symbolCodes.info[char.charCodeAt(0)];
+        _.split(title, "").forEach(char => {
+            let arrayChar = symbolCodes.info[char.codePointAt(0)];
             if (!arrayChar && !MSUIGothicRegex.test(char)) title = title.replaceAll(char, "□");
         })
 
         content = content.replaceAll(" ", " ");
-        let chars = content.split("");
+        let chars = _.split(content, "");
         chars.forEach(char => {
             if (char == "\n") return;
-            let arrayChar = symbolCodes.info[char.charCodeAt(0)];
+            let arrayChar = symbolCodes.info[char.codePointAt(0)];
             if (!arrayChar && !MSUIGothicRegex.test(char)) content = content.replaceAll(char, "□");
         })
 
         if (button1) {
-            button1.name.split("").forEach(char => {
-                let arrayChar = symbolCodes.info[char.charCodeAt(0)];
+            _.split(button1.name, "").forEach(char => {
+                let arrayChar = symbolCodes.info[char.codePointAt(0)];
                 if (!arrayChar && !MSUIGothicRegex.test(char)) button1.name = button1.name.replaceAll(char, "□");
             })
         }
 
         if (button2) {
-            button2.name.split("").forEach(char => {
-                let arrayChar = symbolCodes.info[char.charCodeAt(0)];
+            _.split(button2.name, "").forEach(char => {
+                let arrayChar = symbolCodes.info[char.codePointAt(0)];
                 if (!arrayChar && !MSUIGothicRegex.test(char)) button2.name = button2.name.replaceAll(char, "□");
             })
         }
 
         if (button3) {
-            button3.name.split("").forEach(char => {
-                let arrayChar = symbolCodes.info[char.charCodeAt(0)];
+            _.split(button3.name, "").forEach(char => {
+                let arrayChar = symbolCodes.info[char.codePointAt(0)];
                 if (!arrayChar && !MSUIGothicRegex.test(char)) button3.name = button3.name.replaceAll(char, "□");
             })
         }
@@ -1587,7 +1572,7 @@ async function createError(system, title, content, iconID, button1, button2, but
         }
 
         async function drawBitmaps(ctx, content, x, y, isBold = false, a) {
-            let chars = content.split("");
+            let chars = _.split(content, "");
             let charsWidth = 0;
             let spriteSheet;
             if (isBold) {
@@ -1616,8 +1601,8 @@ async function createError(system, title, content, iconID, button1, button2, but
                     symbolsData = isBold ? fonts.Tahoma.bold.info : fonts.Tahoma.regular.info;
                 }
 
-                let charData = symbolsData[char.charCodeAt(0)];
-                ctx.globalAlpha = a;
+                let charData = glyph(symbolsData, char.codePointAt(0));
+                ctx.globalAlpha = a ?? 1;
 
                 const preShift = shift[fontface][char] ? Number(shift[fontface][char].split(",")[0]) : 0;
                 const postShift = shift[fontface][char] ? Number(shift[fontface][char].split(",")[1]) : 0;
@@ -1650,8 +1635,8 @@ async function createError(system, title, content, iconID, button1, button2, but
 
                         if (testBitmaps(word) > maxWidth) {
                             let testword = "";
-                            for (let letter of word) {
-                                if (testBitmaps(`${testline}${testword}`) > maxWidth) {
+                            for (let letter of _.split(word, "")) {
+                                if (testBitmaps(`${testline}${testword}${letter}`) > maxWidth) {
                                     lines.push(`${testline}${testword}`.trim());
                                     testline = "";
                                     testword = "";
@@ -1767,10 +1752,11 @@ async function createError(system, title, content, iconID, button1, button2, but
             y += lineHeight + (MSUIGothicRegex.test(line) ? 3 : 0);;
         }
 
-        for (let i = 1; i <= title.length; i++) {
-            let chunkWidth = testBitmaps(title.slice(0, i), true);
+        const titleChars = _.split(title, "");
+        for (let i = 1; i <= titleChars.length; i++) {
+            let chunkWidth = testBitmaps(titleChars.slice(0, i).join(""), true);
             if (chunkWidth + 45 > canvas.width) {
-                title = `${title.slice(0, i).trim()}...`;
+                title = `${titleChars.slice(0, i).join("").trim()}...`;
                 break;
             }
         }
@@ -1973,35 +1959,35 @@ async function createError(system, title, content, iconID, button1, button2, but
     async function winwh() {
         let symbolCodes = fonts.Tahoma.regular;
         title = title.replaceAll(" ", " ");
-        title.split("").forEach(char => {
-            let arrayChar = symbolCodes.info[char.charCodeAt(0)];
+        _.split(title, "").forEach(char => {
+            let arrayChar = symbolCodes.info[char.codePointAt(0)];
             if (!arrayChar && !MSUIGothicRegex.test(char)) title = title.replaceAll(char, "□");
         })
 
         content = content.replaceAll(" ", " ");
-        content.split("").forEach(char => {
+        _.split(content, "").forEach(char => {
             if (char == "\n") return;
-            let arrayChar = symbolCodes.info[char.charCodeAt(0)];
+            let arrayChar = symbolCodes.info[char.codePointAt(0)];
             if (!arrayChar && !MSUIGothicRegex.test(char)) content = content.replaceAll(char, "□");
         })
 
         if (button1) {
-            button1.name.split("").forEach(char => {
-                let arrayChar = symbolCodes.info[char.charCodeAt(0)];
+            _.split(button1.name, "").forEach(char => {
+                let arrayChar = symbolCodes.info[char.codePointAt(0)];
                 if (!arrayChar && !MSUIGothicRegex.test(char)) button1.name = button1.name.replaceAll(char, "□");
             })
         }
 
         if (button2) {
-            button2.name.split("").forEach(char => {
-                let arrayChar = symbolCodes.info[char.charCodeAt(0)];
+            _.split(button2.name, "").forEach(char => {
+                let arrayChar = symbolCodes.info[char.codePointAt(0)];
                 if (!arrayChar && !MSUIGothicRegex.test(char)) button2.name = button2.name.replaceAll(char, "□");
             })
         }
 
         if (button3) {
-            button3.name.split("").forEach(char => {
-                let arrayChar = symbolCodes.info[char.charCodeAt(0)];
+            _.split(button3.name, "").forEach(char => {
+                let arrayChar = symbolCodes.info[char.codePointAt(0)];
                 if (!arrayChar && !MSUIGothicRegex.test(char)) button3.name = button3.name.replaceAll(char, "□");
             })
         }
@@ -2029,7 +2015,7 @@ async function createError(system, title, content, iconID, button1, button2, but
         }
 
         async function drawBitmaps(ctx, content, x, y, isBold = false, a) {
-            let chars = content.split("");
+            let chars = _.split(content, "");
             let charsWidth = 0;
             let spriteSheet;
             if (isBold) {
@@ -2058,8 +2044,8 @@ async function createError(system, title, content, iconID, button1, button2, but
                     symbolsData = isBold ? fonts.Tahoma.bold.info : fonts.Tahoma.regular.info;
                 }
 
-                let charData = symbolsData[char.charCodeAt(0)];
-                ctx.globalAlpha = a;
+                let charData = glyph(symbolsData, char.codePointAt(0));
+                ctx.globalAlpha = a ?? 1;
 
                 const preShift = shift[fontface][char] ? Number(shift[fontface][char].split(",")[0]) : 0;
                 const postShift = shift[fontface][char] ? Number(shift[fontface][char].split(",")[1]) : 0;
@@ -2094,8 +2080,8 @@ async function createError(system, title, content, iconID, button1, button2, but
 
                         if (testBitmaps(word) > maxWidth) {
                             let testword = "";
-                            for (let letter of word) {
-                                if (testBitmaps(`${testline}${testword}`) > maxWidth) {
+                            for (let letter of _.split(word, "")) {
+                                if (testBitmaps(`${testline}${testword}${letter}`) > maxWidth) {
                                     lines.push(`${testline}${testword}`.trim());
                                     testline = "";
                                     testword = "";
@@ -2214,10 +2200,11 @@ async function createError(system, title, content, iconID, button1, button2, but
             ctx.drawImage(assetsSS, comments.x, comments.y, comments.w, comments.h, canvas.width - 113, 0, comments.w, comments.h);
         }
 
-        for (let i = 1; i <= title.length; i++) {
-            let chunkWidth = testBitmaps(title.slice(0, i), true);
+        const titleChars = _.split(title, "");
+        for (let i = 1; i <= titleChars.length; i++) {
+            let chunkWidth = testBitmaps(titleChars.slice(0, i).join(""), true);
             if (chunkWidth + 50 > canvas.width) {
-                title = `${title.slice(0, i).trim()}...`;
+                title = `${titleChars.slice(0, i).join("").trim()}...`;
                 break;
             }
         }
@@ -2425,37 +2412,37 @@ async function createError(system, title, content, iconID, button1, button2, but
     async function winxp() {
         let TMSCodes = fonts.TrebuchetMS.bold;
         title = title.replaceAll(" ", " ");
-        title.split("").forEach(char => {
-            let arrayChar = TMSCodes.info[char.charCodeAt(0)];
+        _.split(title, "").forEach(char => {
+            let arrayChar = TMSCodes.info[char.codePointAt(0)];
             if (!arrayChar && !MSUIGothicRegex.test(char)) title = title.replaceAll(char, "□");
         })
 
         let symbolCodes = fonts.Tahoma.regular;
         content = content.replaceAll(" ", " ");
-        let chars = content.split("");
+        let chars = _.split(content, "");
         chars.forEach(char => {
             if (char == "\n") return;
-            let arrayChar = symbolCodes.info[char.charCodeAt(0)];
+            let arrayChar = symbolCodes.info[char.codePointAt(0)];
             if (!arrayChar && !MSUIGothicRegex.test(char)) content = content.replaceAll(char, "□");
         })
 
         if (button1) {
-            button1.name.split("").forEach(char => {
-                let arrayChar = symbolCodes.info[char.charCodeAt(0)];
+            _.split(button1.name, "").forEach(char => {
+                let arrayChar = symbolCodes.info[char.codePointAt(0)];
                 if (!arrayChar && !MSUIGothicRegex.test(char)) button1.name = button1.name.replaceAll(char, "□");
             })
         }
 
         if (button2) {
-            button2.name.split("").forEach(char => {
-                let arrayChar = symbolCodes.info[char.charCodeAt(0)];
+            _.split(button2.name, "").forEach(char => {
+                let arrayChar = symbolCodes.info[char.codePointAt(0)];
                 if (!arrayChar && !MSUIGothicRegex.test(char)) button2.name = button2.name.replaceAll(char, "□");
             })
         }
 
         if (button3) {
-            button3.name.split("").forEach(char => {
-                let arrayChar = symbolCodes.info[char.charCodeAt(0)];
+            _.split(button3.name, "").forEach(char => {
+                let arrayChar = symbolCodes.info[char.codePointAt(0)];
                 if (!arrayChar && !MSUIGothicRegex.test(char)) button3.name = button3.name.replaceAll(char, "□");
             })
         }
@@ -2487,18 +2474,18 @@ async function createError(system, title, content, iconID, button1, button2, but
         }
 
         async function drawBitmaps(ctx, content, x, y, a) {
-            let chars = content.split("");
+            let chars = _.split(content, "");
             let charsWidth = 0;
             for (let char of chars) {
                 const fontface = MSUIGothicRegex.test(char) ? "MSUIGothic" : "Tahoma";
                 let spriteSheet = MSUIGothicRegex.test(char) ? MSUIGothic : Tahoma;
                 let symbolsData = fonts[fontface].regular.info;
-                let charData = symbolsData[char.charCodeAt(0)];
+                let charData = glyph(symbolsData, char.codePointAt(0));
 
                 const preShift = shift[fontface][char] ? Number(shift[fontface][char].split(",")[0]) : 0;
                 const postShift = shift[fontface][char] ? Number(shift[fontface][char].split(",")[1]) : 0;
 
-                ctx.globalAlpha = a;
+                ctx.globalAlpha = a ?? 1;
                 ctx.drawImage(spriteSheet, charData.x, charData.y, charData.w, charData.h, x + charsWidth - preShift, y + (MSUIGothicRegex.test(char) ? 1 : 0), charData.w, charData.h);
                 ctx.globalAlpha = 1;
 
@@ -2518,8 +2505,8 @@ async function createError(system, title, content, iconID, button1, button2, but
 
                         if (testBitmaps(word) > maxWidth) {
                             let testword = "";
-                            for (let letter of word) {
-                                if (testBitmaps(`${testline}${testword}`) > maxWidth) {
+                            for (let letter of _.split(word, "")) {
+                                if (testBitmaps(`${testline}${testword}${letter}`) > maxWidth) {
                                     lines.push(`${testline}${testword}`.trim());
                                     testline = "";
                                     testword = "";
@@ -2633,7 +2620,7 @@ async function createError(system, title, content, iconID, button1, button2, but
         ctx.drawImage(assetsSS, iconInfo.x, iconInfo.y, iconInfo.w, iconInfo.h, 12, 39, 34, 34);
 
         async function drawTitle(ctx, content, x, y) {
-            let chars = content.split("");
+            let chars = _.split(content, "");
             let charsWidth = 0;
             let spriteSheet;
             let symbolsData;
@@ -2646,7 +2633,7 @@ async function createError(system, title, content, iconID, button1, button2, but
                     symbolsData = TMSCodes.info;
                 }
 
-                let charData = symbolsData[char.charCodeAt(0)];
+                let charData = glyph(symbolsData, char.codePointAt(0));
                 let yOffset = MSUIGothicRegex.test(char) ? 3 : 0;
                 let xOffset = MSUIGothicRegex.test(char) ? 1 : 0;
 
@@ -2657,10 +2644,11 @@ async function createError(system, title, content, iconID, button1, button2, but
             }
         }
 
-        for (let i = 1; i <= title.length; i++) {
-            let chunkWidth = testBitmaps(title.slice(0, i), true);
+        const titleChars = _.split(title, "");
+        for (let i = 1; i <= titleChars.length; i++) {
+            let chunkWidth = testBitmaps(titleChars.slice(0, i).join(""), true);
             if (chunkWidth + 50 > canvas.width) {
-                title = `${title.slice(0, i).trim()}...`;
+                title = `${titleChars.slice(0, i).join("").trim()}...`;
                 break;
             }
         }
@@ -2855,35 +2843,35 @@ async function createError(system, title, content, iconID, button1, button2, but
     async function winlh() {
         let symbolCodes = fonts.Tahoma.regular;
         title = title.replaceAll(" ", " ");
-        title.split("").forEach(char => {
-            let arrayChar = symbolCodes.info[char.charCodeAt(0)];
+        _.split(title, "").forEach(char => {
+            let arrayChar = symbolCodes.info[char.codePointAt(0)];
             if (!arrayChar && !MSUIGothicRegex.test(char)) title = title.replaceAll(char, "□");
         })
 
         content = content.replaceAll(" ", " ");
-        content.split("").forEach(char => {
+        _.split(content, "").forEach(char => {
             if (char == "\n") return;
-            let arrayChar = symbolCodes.info[char.charCodeAt(0)];
+            let arrayChar = symbolCodes.info[char.codePointAt(0)];
             if (!arrayChar && !MSUIGothicRegex.test(char)) content = content.replaceAll(char, "□");
         })
 
         if (button1) {
-            button1.name.split("").forEach(char => {
-                let arrayChar = symbolCodes.info[char.charCodeAt(0)];
+            _.split(button1.name, "").forEach(char => {
+                let arrayChar = symbolCodes.info[char.codePointAt(0)];
                 if (!arrayChar && !MSUIGothicRegex.test(char)) button1.name = button1.name.replaceAll(char, "□");
             })
         }
 
         if (button2) {
-            button2.name.split("").forEach(char => {
-                let arrayChar = symbolCodes.info[char.charCodeAt(0)];
+            _.split(button2.name, "").forEach(char => {
+                let arrayChar = symbolCodes.info[char.codePointAt(0)];
                 if (!arrayChar && !MSUIGothicRegex.test(char)) button2.name = button2.name.replaceAll(char, "□");
             })
         }
 
         if (button3) {
-            button3.name.split("").forEach(char => {
-                let arrayChar = symbolCodes.info[char.charCodeAt(0)];
+            _.split(button3.name, "").forEach(char => {
+                let arrayChar = symbolCodes.info[char.codePointAt(0)];
                 if (!arrayChar && !MSUIGothicRegex.test(char)) button3.name = button3.name.replaceAll(char, "□");
             })
         }
@@ -2916,7 +2904,7 @@ async function createError(system, title, content, iconID, button1, button2, but
         }
 
         async function drawBitmaps(ctx, content, x, y, isBold = false, a) {
-            let chars = content.split("");
+            let chars = _.split(content, "");
             let charsWidth = 0;
             let spriteSheet;
             if (isBold) {
@@ -2945,8 +2933,8 @@ async function createError(system, title, content, iconID, button1, button2, but
                     symbolsData = isBold ? fonts.Tahoma.bold.info : fonts.Tahoma.regular.info;
                 }
 
-                let charData = symbolsData[char.charCodeAt(0)];
-                ctx.globalAlpha = a;
+                let charData = glyph(symbolsData, char.codePointAt(0));
+                ctx.globalAlpha = a ?? 1;
 
                 const preShift = shift[fontface][char] ? Number(shift[fontface][char].split(",")[0]) : 0;
                 const postShift = shift[fontface][char] ? Number(shift[fontface][char].split(",")[1]) : 0;
@@ -2979,8 +2967,8 @@ async function createError(system, title, content, iconID, button1, button2, but
 
                         if (testBitmaps(word) > maxWidth) {
                             let testword = "";
-                            for (let letter of word) {
-                                if (testBitmaps(`${testline}${testword}`) > maxWidth) {
+                            for (let letter of _.split(word, "")) {
+                                if (testBitmaps(`${testline}${testword}${letter}`) > maxWidth) {
                                     lines.push(`${testline}${testword}`.trim());
                                     testline = "";
                                     testword = "";
@@ -3102,10 +3090,11 @@ async function createError(system, title, content, iconID, button1, button2, but
         ctx.fillRect(20, 1, canvas.width - 40, 1);
         ctx.globalAlpha = 1;
 
-        for (let i = 1; i <= title.length; i++) {
-            let chunkWidth = testBitmaps(title.slice(0, i), true);
+        const titleChars = _.split(title, "");
+        for (let i = 1; i <= titleChars.length; i++) {
+            let chunkWidth = testBitmaps(titleChars.slice(0, i).join(""), true);
             if (chunkWidth + 40 > canvas.width) {
-                title = `${title.slice(0, i).trim()}...`;
+                title = `${titleChars.slice(0, i).join("").trim()}...`;
                 break;
             }
         }
@@ -3315,35 +3304,35 @@ async function createError(system, title, content, iconID, button1, button2, but
     async function winvista() {
         let symbolCodes = fonts.SegoeUI_9pt.regular;
         title = title.replaceAll(" ", " ");
-        title.split("").forEach(char => {
-            let arrayChar = symbolCodes.info[char.charCodeAt(0)];
+        _.split(title, "").forEach(char => {
+            let arrayChar = symbolCodes.info[char.codePointAt(0)];
             if (!arrayChar && !MeiryoRegex.test(char)) title = title.replaceAll(char, "□");
         })
 
         content = content.replaceAll(" ", " ");
-        content.split("").forEach(char => {
+        _.split(content, "").forEach(char => {
             if (char == "\n") return;
-            let arrayChar = symbolCodes.info[char.charCodeAt(0)];
+            let arrayChar = symbolCodes.info[char.codePointAt(0)];
             if (!arrayChar && !MeiryoRegex.test(char)) content = content.replaceAll(char, "□");
         })
 
         if (button1) {
-            button1.name.split("").forEach(char => {
-                let arrayChar = symbolCodes.info[char.charCodeAt(0)];
+            _.split(button1.name, "").forEach(char => {
+                let arrayChar = symbolCodes.info[char.codePointAt(0)];
                 if (!arrayChar && !MeiryoRegex.test(char)) button1.name = button1.name.replaceAll(char, "□");
             })
         }
 
         if (button2) {
-            button2.name.split("").forEach(char => {
-                let arrayChar = symbolCodes.info[char.charCodeAt(0)];
+            _.split(button2.name, "").forEach(char => {
+                let arrayChar = symbolCodes.info[char.codePointAt(0)];
                 if (!arrayChar && !MeiryoRegex.test(char)) button2.name = button2.name.replaceAll(char, "□");
             })
         }
 
         if (button3) {
-            button3.name.split("").forEach(char => {
-                let arrayChar = symbolCodes.info[char.charCodeAt(0)];
+            _.split(button3.name, "").forEach(char => {
+                let arrayChar = symbolCodes.info[char.codePointAt(0)];
                 if (!arrayChar && !MeiryoRegex.test(char)) button3.name = button3.name.replaceAll(char, "□");
             })
         }
@@ -3366,19 +3355,17 @@ async function createError(system, title, content, iconID, button1, button2, but
             }
         }
 
-        iconSS = new Image();
-        await loadImageCallback(iconSS, assetsArray.win7.src);
-        iconInfo = assetsArray.win7.assets[`i-${iconID}`];
+
 
         async function drawBitmaps(ctx, content, x, y, a, clearType = true) {
             const bitmaps = [];
-            let chars = content.split("");
+            let chars = _.split(content, "");
             let charsWidth = 0;
             for (const char of chars) {
                 const fontface = MeiryoRegex.test(char) ? "Meiryo" : "SegoeUI_9pt";
                 let spriteSheet = MeiryoRegex.test(char) ? Meiryo : (clearType ? SegoeUI : SegoeUITransparent);
                 let symbolsData = MeiryoRegex.test(char) ? fonts.Meiryo.regular : symbolCodes;
-                let charData = symbolsData.info[char.charCodeAt(0)];
+                let charData = glyph(symbolsData.info, char.codePointAt(0));
                 let yOffset = MeiryoRegex.test(char) ? -2 : 0;
 
                 const preShift = shift[fontface][char] ? Number(shift[fontface][char].split(",")[0]) : 0;
@@ -3389,7 +3376,7 @@ async function createError(system, title, content, iconID, button1, button2, but
             }
 
             for (let i = bitmaps.length - 1; i >= 0; i--) {
-                ctx.globalAlpha = a;
+                ctx.globalAlpha = a ?? 1;
                 const b = bitmaps[i];
                 ctx.drawImage(b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[3], b[4]);
                 ctx.globalAlpha = 1;
@@ -3412,8 +3399,8 @@ async function createError(system, title, content, iconID, button1, button2, but
 
                         if (testBitmaps(word) > maxWidth) {
                             let testword = "";
-                            for (let letter of word) {
-                                if (testBitmaps(`${testline}${testword}`) > maxWidth) {
+                            for (let letter of _.split(word, "")) {
+                                if (testBitmaps(`${testline}${testword}${letter}`) > maxWidth) {
                                     lines.push(`${testline}${testword}`.trim());
                                     testline = "";
                                     testword = "";
@@ -3545,10 +3532,11 @@ async function createError(system, title, content, iconID, button1, button2, but
             y += lineHeight;
         }
 
-        for (let i = 1; i <= title.length; i++) {
-            let chunkWidth = testBitmaps(title.slice(0, i));
+        const titleChars = _.split(title, "");
+        for (let i = 1; i <= titleChars.length; i++) {
+            let chunkWidth = testBitmaps(titleChars.slice(0, i).join(""));
             if (chunkWidth + 115 > canvas.width) {
-                title = `${title.slice(0, i).trim()}...`;
+                title = `${titleChars.slice(0, i).join("").trim()}...`;
                 break;
             }
         }
@@ -3741,35 +3729,35 @@ async function createError(system, title, content, iconID, button1, button2, but
     async function win7() {
         let symbolCodes = fonts.SegoeUI_9pt.regular;
         title = title.replaceAll(" ", " ");
-        title.split("").forEach(char => {
-            let arrayChar = symbolCodes.info[char.charCodeAt(0)];
+        _.split(title, "").forEach(char => {
+            let arrayChar = symbolCodes.info[char.codePointAt(0)];
             if (!arrayChar && !MeiryoRegex.test(char)) title = title.replaceAll(char, "□");
         })
 
         content = content.replaceAll(" ", " ");
-        content.split("").forEach(char => {
+        _.split(content, "").forEach(char => {
             if (char == "\n") return;
-            let arrayChar = symbolCodes.info[char.charCodeAt(0)];
+            let arrayChar = symbolCodes.info[char.codePointAt(0)];
             if (!arrayChar && !MeiryoRegex.test(char)) content = content.replaceAll(char, "□");
         })
 
         if (button1) {
-            button1.name.split("").forEach(char => {
-                let arrayChar = symbolCodes.info[char.charCodeAt(0)];
+            _.split(button1.name, "").forEach(char => {
+                let arrayChar = symbolCodes.info[char.codePointAt(0)];
                 if (!arrayChar && !MeiryoRegex.test(char)) button1.name = button1.name.replaceAll(char, "□");
             })
         }
 
         if (button2) {
-            button2.name.split("").forEach(char => {
-                let arrayChar = symbolCodes.info[char.charCodeAt(0)];
+            _.split(button2.name, "").forEach(char => {
+                let arrayChar = symbolCodes.info[char.codePointAt(0)];
                 if (!arrayChar && !MeiryoRegex.test(char)) button2.name = button2.name.replaceAll(char, "□");
             })
         }
 
         if (button3) {
-            button3.name.split("").forEach(char => {
-                let arrayChar = symbolCodes.info[char.charCodeAt(0)];
+            _.split(button3.name, "").forEach(char => {
+                let arrayChar = symbolCodes.info[char.codePointAt(0)];
                 if (!arrayChar && !MeiryoRegex.test(char)) button3.name = button3.name.replaceAll(char, "□");
             })
         }
@@ -3794,13 +3782,13 @@ async function createError(system, title, content, iconID, button1, button2, but
 
         async function drawBitmaps(ctx, content, x, y, a, clearType = true) {
             const bitmaps = [];
-            let chars = content.split("");
+            let chars = _.split(content, "");
             let charsWidth = 0;
             for (const char of chars) {
                 const fontface = MeiryoRegex.test(char) ? "Meiryo" : "SegoeUI_9pt";
                 let spriteSheet = MeiryoRegex.test(char) ? Meiryo : (clearType ? SegoeUI : SegoeUITransparent);
                 let symbolsData = MeiryoRegex.test(char) ? fonts.Meiryo.regular : symbolCodes;
-                let charData = symbolsData.info[char.charCodeAt(0)];
+                let charData = glyph(symbolsData.info, char.codePointAt(0));
                 let yOffset = 0;
                 if (MeiryoRegex.test(char)) yOffset = -2;
 
@@ -3812,7 +3800,7 @@ async function createError(system, title, content, iconID, button1, button2, but
             }
 
             for (let i = bitmaps.length - 1; i >= 0; i--) {
-                ctx.globalAlpha = a;
+                ctx.globalAlpha = a ?? 1;
                 const b = bitmaps[i];
                 ctx.drawImage(b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[3], b[4]);
                 ctx.globalAlpha = 1;
@@ -3835,8 +3823,8 @@ async function createError(system, title, content, iconID, button1, button2, but
 
                         if (testBitmaps(word) > maxWidth) {
                             let testword = "";
-                            for (let letter of word) {
-                                if (testBitmaps(`${testline}${testword}`) > maxWidth) {
+                            for (let letter of _.split(word, "")) {
+                                if (testBitmaps(`${testline}${testword}${letter}`) > maxWidth) {
                                     lines.push(`${testline}${testword}`.trim());
                                     testline = "";
                                     testword = "";
@@ -3957,10 +3945,11 @@ async function createError(system, title, content, iconID, button1, button2, but
             y += lineHeight;
         }
 
-        for (let i = 1; i <= title.length; i++) {
-            let chunkWidth = testBitmaps(title.slice(0, i));
+        const titleChars = _.split(title, "");
+        for (let i = 1; i <= titleChars.length; i++) {
+            let chunkWidth = testBitmaps(titleChars.slice(0, i).join(""));
             if (chunkWidth + 115 > canvas.width) {
-                title = `${title.slice(0, i).trim()}...`;
+                title = `${titleChars.slice(0, i).join("").trim()}...`;
                 break;
             }
         }
@@ -4165,34 +4154,34 @@ async function createError(system, title, content, iconID, button1, button2, but
         let SegoeUILargeInfo = fonts.SegoeUI_11pt.regular;
         title = title.replaceAll(" ", " ");
         _.split(title, "").forEach(char => {
-            let arrayChar = fonts.EMOJI_8.regular.info[char] ? fonts.EMOJI_8.regular : SegoeUILargeInfo.info[char.charCodeAt(0)];
+            let arrayChar = SegoeUILargeInfo.info[char.codePointAt(0)];
             if (!arrayChar) title = title.replaceAll(char, "□");
         })
 
         content = content.replaceAll(" ", " ");
         _.split(content, "").forEach(char => {
             if (char == "\n") return;
-            let arrayChar = fonts.EMOJI_8.regular.info[char] ? fonts.EMOJI_8.regular : symbolCodes.info[char.charCodeAt(0)];
+            let arrayChar = fonts.EMOJI_8.regular.info[char] ? fonts.EMOJI_8.regular : symbolCodes.info[char.codePointAt(0)];
             if (!arrayChar && !MeiryoRegex.test(char)) content = content.replaceAll(char, "□");
         })
 
         if (button1) {
             _.split(button1.name, "").forEach(char => {
-                let arrayChar = fonts.EMOJI_8.regular.info[char] ? fonts.EMOJI_8.regular : symbolCodes.info[char.charCodeAt(0)];
+                let arrayChar = fonts.EMOJI_8.regular.info[char] ? fonts.EMOJI_8.regular : symbolCodes.info[char.codePointAt(0)];
                 if (!arrayChar && !MeiryoRegex.test(char)) button1.name = button1.name.replaceAll(char, "□");
             })
         }
 
         if (button2) {
             _.split(button2.name, "").forEach(char => {
-                let arrayChar = fonts.EMOJI_8.regular.info[char] ? fonts.EMOJI_8.regular : symbolCodes.info[char.charCodeAt(0)];
+                let arrayChar = fonts.EMOJI_8.regular.info[char] ? fonts.EMOJI_8.regular : symbolCodes.info[char.codePointAt(0)];
                 if (!arrayChar && !MeiryoRegex.test(char)) button2.name = button2.name.replaceAll(char, "□");
             })
         }
 
         if (button3) {
             _.split(button3.name, "").forEach(char => {
-                let arrayChar = fonts.EMOJI_8.regular.info[char] ? fonts.EMOJI_8.regular : symbolCodes.info[char.charCodeAt(0)];
+                let arrayChar = fonts.EMOJI_8.regular.info[char] ? fonts.EMOJI_8.regular : symbolCodes.info[char.codePointAt(0)];
                 if (!arrayChar && !MeiryoRegex.test(char)) button3.name = button3.name.replaceAll(char, "□");
             })
         }
@@ -4228,14 +4217,14 @@ async function createError(system, title, content, iconID, button1, button2, but
             let chars = _.split(content, "");
             let charsWidth = 0;
             for (const char of chars) {
-                let fontface = MeiryoRegex.test(char) ? "Meiryo" : "SegoeUI_9pt";
+                let fontface = MeiryoRegex.test(char) && !hasEmoji(char) ? "Meiryo" : "SegoeUI_9pt";
                 let spriteSheet;
                 let symbolsData;
 
-                if (MeiryoRegex.test(char)) {
+                if (MeiryoRegex.test(char) && !hasEmoji(char)) {
                     spriteSheet = Meiryo;
                     symbolsData = fonts[fontface].regular;
-                } else if (emojiRegex().test(char)) {
+                } else if (hasEmoji(char)) {
                     spriteSheet = EmojiSS;
                     fontface = "EMOJI_8";
                     symbolsData = fonts[fontface].regular;
@@ -4244,7 +4233,7 @@ async function createError(system, title, content, iconID, button1, button2, but
                     symbolsData = symbolCodes;
                 }
 
-                let charData = symbolsData.info[spriteSheet == EmojiSS ? char : char.charCodeAt(0)];
+                let charData = glyph(symbolsData.info, fontface.startsWith("EMOJI_") ? char : char.codePointAt(0));
 
                 let yOffset = 0;
                 if (MeiryoRegex.test(char)) yOffset = -2;
@@ -4257,7 +4246,7 @@ async function createError(system, title, content, iconID, button1, button2, but
             }
 
             for (let i = bitmaps.length - 1; i >= 0; i--) {
-                ctx.globalAlpha = a;
+                ctx.globalAlpha = a ?? 1;
                 const b = bitmaps[i];
                 ctx.drawImage(b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[3], b[4]);
                 ctx.globalAlpha = 1;
@@ -4269,7 +4258,7 @@ async function createError(system, title, content, iconID, button1, button2, but
             let charsWidth = 0;
             let symbolsData = SegoeUILargeInfo;
             for (const char of chars) {
-                let charData = symbolsData.info[char.charCodeAt(0)];
+                let charData = glyph(symbolsData.info, char.codePointAt(0));
                 ctx.drawImage(SegoeUILarge, charData.x, charData.y, 24, 23, x + charsWidth, y, 24, 23);
                 charsWidth += charData.w + 2;
             }
@@ -4291,8 +4280,8 @@ async function createError(system, title, content, iconID, button1, button2, but
 
                         if (testBitmaps(word) > maxWidth) {
                             let testword = "";
-                            for (let letter of word) {
-                                if (testBitmaps(`${testline}${testword}`) > maxWidth) {
+                            for (let letter of _.split(word, "")) {
+                                if (testBitmaps(`${testline}${testword}${letter}`) > maxWidth) {
                                     lines.push(`${testline}${testword}`.trim());
                                     testline = "";
                                     testword = "";
@@ -4416,10 +4405,11 @@ async function createError(system, title, content, iconID, button1, button2, but
             y += lineHeight;
         }
 
-        for (let i = 1; i <= title.length; i++) {
-            let chunkWidth = testBitmaps(title.slice(0, i), false, true);
+        const titleChars = _.split(title, "");
+        for (let i = 1; i <= titleChars.length; i++) {
+            let chunkWidth = testBitmaps(titleChars.slice(0, i).join(""), false, true);
             if (chunkWidth + 95 > canvas.width) {
-                title = `${title.slice(0, i).trim()}...`;
+                title = `${titleChars.slice(0, i).join("").trim()}...`;
                 break;
             }
         }
@@ -4583,34 +4573,34 @@ async function createError(system, title, content, iconID, button1, button2, but
         let symbolCodes = fonts.SegoeUI_9pt.regular;
         title = title.replaceAll(" ", " ");
         _.split(title, "").forEach(char => {
-            let arrayChar = fonts.EMOJI_10.regular.info[char] ? fonts.EMOJI_10.regular : symbolCodes.info[char.charCodeAt(0)];
+            let arrayChar = fonts.EMOJI_10.regular.info[char] ? fonts.EMOJI_10.regular : symbolCodes.info[char.codePointAt(0)];
             if (!arrayChar && !MeiryoRegex.test(char)) title = title.replaceAll(char, "□");
         })
 
         content = content.replaceAll(" ", " ");
         _.split(content, "").forEach(char => {
             if (char == "\n") return;
-            let arrayChar = fonts.EMOJI_10.regular.info[char] ? fonts.EMOJI_10.regular : symbolCodes.info[char.charCodeAt(0)];
+            let arrayChar = fonts.EMOJI_10.regular.info[char] ? fonts.EMOJI_10.regular : symbolCodes.info[char.codePointAt(0)];
             if (!arrayChar && !MeiryoRegex.test(char)) content = content.replaceAll(char, "□");
         })
 
         if (button1) {
             _.split(button1.name, "").forEach(char => {
-                let arrayChar = fonts.EMOJI_10.regular.info[char] ? fonts.EMOJI_10.regular : symbolCodes.info[char.charCodeAt(0)];
+                let arrayChar = fonts.EMOJI_10.regular.info[char] ? fonts.EMOJI_10.regular : symbolCodes.info[char.codePointAt(0)];
                 if (!arrayChar && !MeiryoRegex.test(char)) button1.name = button1.name.replaceAll(char, "□");
             })
         }
 
         if (button2) {
             _.split(button2.name, "").forEach(char => {
-                let arrayChar = fonts.EMOJI_10.regular.info[char] ? fonts.EMOJI_10.regular : symbolCodes.info[char.charCodeAt(0)];
+                let arrayChar = fonts.EMOJI_10.regular.info[char] ? fonts.EMOJI_10.regular : symbolCodes.info[char.codePointAt(0)];
                 if (!arrayChar && !MeiryoRegex.test(char)) button2.name = button2.name.replaceAll(char, "□");
             })
         }
 
         if (button3) {
             _.split(button3.name, "").forEach(char => {
-                let arrayChar = fonts.EMOJI_10.regular.info[char] ? fonts.EMOJI_10.regular : symbolCodes.info[char.charCodeAt(0)];
+                let arrayChar = fonts.EMOJI_10.regular.info[char] ? fonts.EMOJI_10.regular : symbolCodes.info[char.codePointAt(0)];
                 if (!arrayChar && !MeiryoRegex.test(char)) button3.name = button3.name.replaceAll(char, "□");
             })
         }
@@ -4636,7 +4626,7 @@ async function createError(system, title, content, iconID, button1, button2, but
                 await loadImageCallback(YuGothicUI, fonts.YuGothicUI.regular.src);
             }
 
-            if (emojiRegex().test(char) && !EmojiSS) {
+            if (hasEmoji(char) && !EmojiSS) {
                 EmojiSS = new Image();
                 await loadImageCallback(EmojiSS, fonts.EMOJI_10.regular.src);
             }
@@ -4654,25 +4644,25 @@ async function createError(system, title, content, iconID, button1, button2, but
                 let charW;
                 let charH;
 
-                if (emojiRegex().test(char)) {
+                if (hasEmoji(char)) {
                     spriteSheet = EmojiSS;
                     fontface = "EMOJI_10";
                     symbolsData = fonts[fontface].regular;
-                } else if (MeiryoRegex.test(char)) {
+                } else if (MeiryoRegex.test(char) && !hasEmoji(char)) {
                     spriteSheet = YuGothicUI;
                     fontface = "YuGothicUI";
                     symbolsData = fonts[fontface].regular;
                 } else {
-                    spriteSheet = clearType ? SegoeUI : SegoeUITransparent, 1, false;
+                    spriteSheet = clearType ? SegoeUI : SegoeUITransparent;
                     symbolsData = symbolCodes;
                 }
 
-                let charData = symbolsData.info[spriteSheet == EmojiSS ? char : char.charCodeAt(0)];
+                let charData = glyph(symbolsData.info, fontface.startsWith("EMOJI_") ? char : char.codePointAt(0));
 
                 charW = charData.w;
                 charH = charData.ah || charData.h;
 
-                let xOffset = emojiRegex().test(char) ? 1 : 0;
+                let xOffset = hasEmoji(char) ? 1 : 0;
                 let yOffset = MeiryoRegex.test(char) ? -1 : 0;
 
                 const preShift = shift[fontface][char] ? Number(shift[fontface][char].split(",")[0]) : 0;
@@ -4681,11 +4671,11 @@ async function createError(system, title, content, iconID, button1, button2, but
                 bitmaps.push([spriteSheet, charData.x, charData.y, charW, charH, x + charsWidth + xOffset - preShift, y + yOffset]);
                 charsWidth += charData.w + xOffset - preShift + postShift;
                 if (MeiryoRegex.test(char) && charData.o) charsWidth += charData.o;
-                if (emojiRegex().test(char)) charsWidth += 1;
+                if (hasEmoji(char)) charsWidth += 1;
             }
 
             for (let i = bitmaps.length - 1; i >= 0; i--) {
-                ctx.globalAlpha = a;
+                ctx.globalAlpha = a ?? 1;
                 const b = bitmaps[i];
                 ctx.drawImage(b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[3], b[4]);
                 ctx.globalAlpha = 1;
@@ -4708,8 +4698,8 @@ async function createError(system, title, content, iconID, button1, button2, but
 
                         if (testBitmaps(word) > maxWidth) {
                             let testword = "";
-                            for (let letter of word) {
-                                if (testBitmaps(`${testline}${testword}`) > maxWidth) {
+                            for (let letter of _.split(word, "")) {
+                                if (testBitmaps(`${testline}${testword}${letter}`) > maxWidth) {
                                     lines.push(`${testline}${testword}`.trim());
                                     testline = "";
                                     testword = "";
@@ -5021,7 +5011,7 @@ async function createError(system, title, content, iconID, button1, button2, but
         let symbolCodes = fonts.SegoeUI_9pt.regular;
         title = title.replaceAll(" ", " ");
         _.split(title, "").forEach(char => {
-            let arrayChar = fonts.EMOJI_11.regular.info[char] ? fonts.EMOJI_11.regular : symbolCodes.info[char.charCodeAt(0)];
+            let arrayChar = fonts.EMOJI_11.regular.info[char] ? fonts.EMOJI_11.regular : symbolCodes.info[char.codePointAt(0)];
             if (!arrayChar && !MeiryoRegex.test(char)) title = title.replaceAll(char, "□");
         })
 
@@ -5029,7 +5019,7 @@ async function createError(system, title, content, iconID, button1, button2, but
         let chars = _.split(content, "");
         chars.forEach(char => {
             if (char == "\n") return;
-            let arrayChar = fonts.EMOJI_11.regular.info[char] ? fonts.EMOJI_11.regular : symbolCodes.info[char.charCodeAt(0)];
+            let arrayChar = fonts.EMOJI_11.regular.info[char] ? fonts.EMOJI_11.regular : symbolCodes.info[char.codePointAt(0)];
             if (!arrayChar && !MeiryoRegex.test(char)) content = content.replaceAll(char, "□");
         })
 
@@ -5051,7 +5041,7 @@ async function createError(system, title, content, iconID, button1, button2, but
                 await loadImageCallback(YuGothicUI, fonts.YuGothicUI.regular.src);
             }
 
-            if (emojiRegex().test(char) && !EmojiSS) {
+            if (hasEmoji(char) && !EmojiSS) {
                 EmojiSS = new Image();
                 await loadImageCallback(EmojiSS, fonts.EMOJI_11.regular.src);
             }
@@ -5069,11 +5059,11 @@ async function createError(system, title, content, iconID, button1, button2, but
                 let charW;
                 let charH;
 
-                if (MeiryoRegex.test(char)) {
+                if (MeiryoRegex.test(char) && !hasEmoji(char)) {
                     spriteSheet = YuGothicUI;
                     fontface = "YuGothicUI";
                     symbolsData = fonts[fontface].regular;
-                } else if (emojiRegex().test(char)) {
+                } else if (hasEmoji(char)) {
                     spriteSheet = EmojiSS;
                     fontface = "EMOJI_11";
                     symbolsData = fonts[fontface].regular;
@@ -5082,12 +5072,12 @@ async function createError(system, title, content, iconID, button1, button2, but
                     symbolsData = symbolCodes;
                 }
 
-                let charData = symbolsData.info[spriteSheet == EmojiSS ? char : char.charCodeAt(0)];
+                let charData = glyph(symbolsData.info, fontface.startsWith("EMOJI_") ? char : char.codePointAt(0));
 
                 charW = charData.w;
                 charH = charData.ah || charData.h;
 
-                let xOffset = emojiRegex().test(char) ? 1 : 0;
+                let xOffset = hasEmoji(char) ? 1 : 0;
                 let yOffset = MeiryoRegex.test(char) ? -1 : 0;
 
                 const preShift = shift[fontface][char] ? Number(shift[fontface][char].split(",")[0]) : 0;
@@ -5096,11 +5086,11 @@ async function createError(system, title, content, iconID, button1, button2, but
                 bitmaps.push([spriteSheet, charData.x, charData.y, charW, charH, x + charsWidth + xOffset - preShift, y + yOffset]);
                 charsWidth += charData.w + xOffset - preShift + postShift;
                 if (MeiryoRegex.test(char) && charData.o) charsWidth += charData.o;
-                if (emojiRegex().test(char)) charsWidth += 1;
+                if (hasEmoji(char)) charsWidth += 1;
             }
 
             for (let i = bitmaps.length - 1; i >= 0; i--) {
-                ctx.globalAlpha = a;
+                ctx.globalAlpha = a ?? 1;
                 const b = bitmaps[i];
                 ctx.drawImage(b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[3], b[4]);
                 ctx.globalAlpha = 1;
@@ -5123,8 +5113,8 @@ async function createError(system, title, content, iconID, button1, button2, but
 
                         if (testBitmaps(word) > maxWidth) {
                             let testword = "";
-                            for (let letter of word) {
-                                if (testBitmaps(`${testline}${testword}`) > maxWidth) {
+                            for (let letter of _.split(word, "")) {
+                                if (testBitmaps(`${testline}${testword}${letter}`) > maxWidth) {
                                     lines.push(`${testline}${testword}`.trim());
                                     testline = "";
                                     testword = "";
@@ -5429,44 +5419,44 @@ async function createError(system, title, content, iconID, button1, button2, but
 
     switch (system) {
         case "win1":
-            win1();
+            await win1();
             break;
         case "win3":
-            win3();
+            await win3();
             break;
         case "win31":
-            win31();
+            await win31();
             break;
         case "win95":
         case "win98":
-            win9x();
+            await win9x();
             break;
         case "win2k":
-            win2k();
+            await win2k();
             break;
         case "winwh":
-            winwh();
+            await winwh();
             break;
         case "winxp":
-            winxp();
+            await winxp();
             break;
         case "winlh-4093":
-            winlh();
+            await winlh();
             break;
         case "winvista":
-            winvista();
+            await winvista();
             break;
         case "win7":
-            win7();
+            await win7();
             break;
         case "win8":
-            win8();
+            await win8();
             break;
         case "win10":
-            win10();
+            await win10();
             break;
         case "win11":
-            win11();
+            await win11();
             break;
     }
 }

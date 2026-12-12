@@ -1,253 +1,159 @@
-const fs = require("fs");
-const zlib = require("zlib");
-
+const fs = require("node:fs");
+const path = require("node:path");
+const zlib = require("node:zlib");
 const express = require("express");
-const app = express();
-const cookieParser = require('cookie-parser');
+const cookieParser = require("cookie-parser");
 const { Jimp } = require("jimp");
 
-// delete a line from stdout
-function stddel(count) {
-    for (let i = 0; i < count; i++) {
-        process.stdout.write('\x1b[1A'); // go up
-        process.stdout.write('\x1b[2K'); // clear
+const root = __dirname;
+const buildDir = path.join(root, "build");
+const windowsDir = path.join(buildDir, "windows");
+const sourceDir = path.join(root, "public", "assets");
+const systems = ["win1", "win2k", "win7", "win8", "win10", "win11", "win31", "win95",
+    "win98", "winlh-4093", "winvista", "winwh", "winxp"];
+const readJSON = file => JSON.parse(fs.readFileSync(file, "utf8"));
+
+function packSprites(sprites, limit = 2048) {
+    if (!sprites.length) throw new Error("Cannot pack an empty sprite sheet");
+    const info = {};
+    let x = 0, y = 0, rowHeight = 0, width = 0;
+    for (const { key, width: w, height: h } of sprites) {
+        if (!Number.isInteger(w) || !Number.isInteger(h) || w < 1 || h < 1)
+            throw new Error("Invalid dimensions for " + key);
+        if (Object.hasOwn(info, key)) throw new Error("Duplicate asset: " + key);
+        if (x && x + w > limit) {
+            y += rowHeight;
+            x = 0;
+            rowHeight = 0;
+        }
+        info[key] = { x, y, w, h };
+        x += w;
+        rowHeight = Math.max(rowHeight, h);
+        width = Math.max(width, x);
     }
+    return { info, width, height: y + rowHeight };
 }
 
-function renderPercentage(current, totalAssets, dirObj, os) {
-    const blockCount = Math.round((current / totalAssets) * 20); // how many blocks should be used to display progress. 1 block = 5%
-    let blocks = "                    ";
-    blocks = blocks.split("");
-    for (let i = 0; i < blockCount; i++) {
-        blocks[i] = "█";
-    }
-    blocks = blocks.join("");
-
-    stddel(3); // delete 3 lines to override the previous progress bar
-    console.log(`⏳ BUILDING: ${dirObj[os]} (${Object.keys(dirObj).indexOf(os) + 1}/${Object.keys(dirObj).length})`)
-    console.log(`[${blocks}] ${((current / totalAssets) * 100).toFixed(2)}%\n`)
+function readSpriteData(data) {
+    if (typeof data !== "string" || !data.startsWith("data:image/png;base64,"))
+        throw new Error("Expected a base64 PNG sprite");
+    return Buffer.from(data.slice("data:image/png;base64,".length), "base64");
 }
 
 async function buildSS() {
-    let dirs = ["win1", "win2k", "win7", "win8", "win10", "win11", "win31", "win95", "win98", "winlh-4093", "winvista", "winwh", "winxp"];
-    let dirObj = {
-        "win1": "Windows 1.0/2.0",
-        "win2k": "Windows 2000",
-        "win7": "Windows Vista/7 (Aero)",
-        "win8": "Windows 8/8.1",
-        "win10": "Windows 10",
-        "win11": "Windows 11",
-        "win31": "Windows 3.1",
-        "win95": "Windows 95",
-        "win98": "Windows 98",
-        "winlh-4093": "Windows Longhorn build 4093",
-        "winvista": "Windows Vista/7 (Basic)",
-        "winwh": "Windows Whistler",
-        "winxp": "Windows XP"
-    };
-    let assetCountObj = {};
-    let canvasWidth = 2048;
-
-    // first off, read the amount of assets on each os
-    for (let dir of dirs) {
-        assetCountObj[dir] = 0;
-        for (let file of fs.readdirSync(__dirname + `/public/assets/${dir}`)) {
-            if (file == "assets.json") {
-                let assets = require(__dirname + `/public/assets/${dir}/assets.json`);
-                assetCountObj[dir] += Object.keys(assets).length;
-            }
-
-            if (file == "icons.json") {
-                let icons = require(__dirname + `/public/assets/${dir}/icons.json`);
-                assetCountObj[dir] += icons.length;
+    fs.mkdirSync(windowsDir, { recursive: true });
+    for (const system of systems) {
+        const directory = path.join(sourceDir, system);
+        const assetsFile = path.join(directory, "assets.json");
+        const iconsFile = path.join(directory, "icons.json");
+        const entries = fs.existsSync(assetsFile) ? Object.entries(readJSON(assetsFile)) : [];
+        if (fs.existsSync(iconsFile)) {
+            for (const icon of readJSON(iconsFile)) entries.push(["i-" + icon.id, icon.data]);
+        }
+        const sprites = [];
+        for (const [key, data] of entries) {
+            try {
+                const image = await Jimp.read(readSpriteData(data));
+                sprites.push({ key, image, width: image.width, height: image.height });
+            } catch (error) {
+                throw new Error("Cannot decode " + system + "/" + key + ": " + error.message, { cause: error });
             }
         }
-    }
-
-    let totalAssets = 0;
-    for (let value of Object.values(assetCountObj)) {
-        totalAssets += value;
-    }
-
-    let currentAssetCount = 0;
-
-    for (let dir of dirs) {
-        let infoObj = {};
-        let widestRow = 0;
-        let rowWidth = 0;
-        let rowTallestHeight = 0;
-        let rowHeight = 0;
-        let rowNumber = 0;
-
-        function increaseCount() {
-            currentAssetCount += 1;
-            renderPercentage(currentAssetCount, totalAssets, dirObj, dir);
+        const { info, width, height } = packSprites(sprites);
+        const sheet = new Jimp({ width, height, color: 0x00000000 });
+        for (const { key, image } of sprites) {
+            const { x, y } = info[key];
+            sheet.composite(image, x, y);
         }
-
-        for (let file of fs.readdirSync(__dirname + `/public/assets/${dir}`)) {
-            let y = 0;
-            let err = false;
-
-            let assetInfo = {};
-
-            async function count(img, assets) {
-                if (rowWidth + img.width > canvasWidth) {
-                    if (rowWidth >= widestRow) widestRow = rowWidth;
-                    rowWidth = 0;
-                    rowHeight += rowTallestHeight;
-                    rowNumber++;
-                    rowTallestHeight = 0;
-                }
-
-                if (Object.keys(img).length == Object.keys(assets).length) {
-                    err = true;
-                    return;
-                }
-
-                if (rowTallestHeight <= img.height) rowTallestHeight = img.height;
-                y = rowHeight;
-
-                increaseCount();
-            }
-
-            if (file == "assets.json") {
-                let assets = require(__dirname + `/public/assets/${dir}/assets.json`);
-                for (let key of Object.keys(assets)) {
-                    let asset = assets[key];
-                    const img = await Jimp.read(asset);
-                    count(img, assets);
-                    if (err) {
-                        err = false;
-                        return;
-                    }
-                    assetInfo = { x: rowWidth, y: y, w: img.width, h: img.height };
-                    infoObj[key] = assetInfo;
-                    fs.writeFileSync(__dirname + `/build/windows/${dir}_assets.json`, JSON.stringify(infoObj));
-                    rowWidth += img.width;
-                }
-                continue;
-            }
-
-            if (file == "icons.json") {
-                let icons = require(__dirname + `/public/assets/${dir}/icons.json`);
-                for (let icon of icons) {
-                    let asset = icon.data;
-                    const img = await Jimp.read(asset);
-                    count(img, icons);
-                    if (err) {
-                        err = false;
-                        return;
-                    }
-                    assetInfo = { x: rowWidth, y: y, w: img.width, h: img.height };
-                    infoObj[`i-${icon.id}`] = assetInfo;
-                    fs.writeFileSync(__dirname + `/build/windows/${dir}_assets.json`, JSON.stringify(infoObj));
-                    rowWidth += img.width;
-                }
-            }
-        }
-
-        fs.writeFileSync(__dirname + `/build/windows/${dir}_assets.json`, JSON.stringify(infoObj));
-        if (!rowHeight) widestRow = rowWidth;
-        let height = rowHeight + rowTallestHeight;
-        const finalCanvas = new Jimp({ width: widestRow, height: height });
-
-        for (let key of Object.keys(infoObj)) {
-            // place icons
-            if (key.startsWith("i-")) {
-                const icons = require(__dirname + `/public/assets/${dir}/icons.json`);
-                const iconData = icons.filter(i => i.id == Number(key.split("i-")[1]))[0].data;
-                const icon = await Jimp.read(iconData);
-                finalCanvas.composite(icon, infoObj[key].x, infoObj[key].y, infoObj[key].w, infoObj[key].h);
-            } else {   // place assets
-                const assets = require(__dirname + `/public/assets/${dir}/assets.json`);
-                const assetData = assets[key];
-                const asset = await Jimp.read(assetData);
-                finalCanvas.composite(asset, infoObj[key].x, infoObj[key].y, infoObj[key].w, infoObj[key].h);
-            }
-        }
-
-        const finalBuffer = await finalCanvas.getBuffer("image/png");
-        fs.writeFileSync(__dirname + `/build/windows/${dir}_assets.png`, finalBuffer);
+        fs.writeFileSync(path.join(windowsDir, system + "_assets.png"), await sheet.getBuffer("image/png"));
+        fs.writeFileSync(path.join(windowsDir, system + "_assets.json"), JSON.stringify(info));
+        console.log("Built " + system + " (" + sprites.length + " sprites)");
     }
 }
 
+function collectFonts() {
+    const directory = path.join(buildDir, "fonts");
+    const result = {};
+    for (const filename of fs.readdirSync(directory).sort()) {
+        const match = /^(.+)-([^.]+)\.json$/.exec(filename);
+        if (!match) continue;
+        const [, name, style] = match;
+        (result[name] ||= {})[style] = {
+            info: readJSON(path.join(directory, filename)),
+            src: fs.readFileSync(path.join(directory, filename.replace(/\.json$/, ".png"))).toString("base64")
+        };
+    }
+    return result;
+}
+
+function collectAssets() {
+    return Object.fromEntries(systems.map(system => {
+        const stem = path.join(windowsDir, system + "_assets");
+        return [system, {
+            assets: readJSON(stem + ".json"),
+            src: fs.readFileSync(stem + ".png").toString("base64")
+        }];
+    }));
+}
+
 async function build() {
-    let winerrAssetsVersion = fs.readFileSync(__dirname + "/version.txt").toString();
-    let latestBuildVersion = fs.readFileSync(__dirname + "/build/latestver.txt").toString();
-    if (winerrAssetsVersion != latestBuildVersion) {
-        console.log("\n\n")
+    const version = fs.readFileSync(path.join(root, "version.txt"), "utf8").trim();
+    const marker = path.join(buildDir, "latestver.txt");
+    const outputs = ["fonts.json", "assets.json"].map(file => path.join(buildDir, file));
+    const current = fs.existsSync(marker) && fs.readFileSync(marker, "utf8").trim() === version;
+    let reusable = current && outputs.every(file => fs.existsSync(file) && fs.statSync(file).size > 0) &&
+        systems.every(system => [".json", ".png"].every(ext => {
+            const file = path.join(windowsDir, system + "_assets" + ext);
+            return fs.existsSync(file) && fs.statSync(file).size > 0;
+        }));
+    if (reusable) {
+        try {
+            const builtFonts = readJSON(outputs[0]);
+            const builtAssets = readJSON(outputs[1]);
+            reusable = Boolean(builtFonts.Fixedsys?.bold && systems.every(system => builtAssets[system]?.assets));
+        } catch {
+            reusable = false;
+        }
+    }
+    if (!reusable) {
+        // Invalidate before writing anything so a failed or interrupted build is retried.
+        fs.writeFileSync(marker, "");
         await buildSS();
-
-        stddel(3);
-        console.log("⏳ Building fonts...");
-        const fontsDir = fs.readdirSync(__dirname + "/build/fonts");
-        const winDir = fs.readdirSync(__dirname + "/build/windows");
-
-        let fontsObj = {};
-        let fontObj = {};
-        let recentFont = "";
-        for (let filename of fontsDir) {
-            if (!filename.endsWith(".json")) continue;
-            let fontFile = require(__dirname + `/build/fonts/${filename}`);
-            let fontName = filename.split("-")[0];
-            let fontStyle = filename.split("-")[1].split(".")[0];
-
-            if (fontName != recentFont && recentFont != "") {
-                fontsObj[recentFont] = fontObj;
-                fontObj = {};
-            }
-
-            recentFont = fontName;
-            if (!fontObj[fontStyle]) fontObj[fontStyle] = {};
-
-            fontObj[fontStyle].info = fontFile;
-            fontObj[fontStyle].src = Buffer.from(fs.readFileSync(__dirname + `/build/fonts/${filename.split(".")[0]}.png`)).toString("base64");
-
-            if (fontsDir.indexOf(filename) / 2 == (fontsDir.length / 2) - 1) {
-                fontsObj[recentFont] = fontObj;
-                fontObj = {};
-            }
-        }
-
-        let assetsObj = {};
-        for (let filename of winDir) {
-            if (!filename.includes(".json")) continue;
-            let fontFile = require(__dirname + `/build/windows/${filename}`);
-            let sysName = filename.split("_")[0];
-            assetsObj[sysName] = {};
-            assetsObj[sysName].assets = fontFile;
-            assetsObj[sysName].src = Buffer.from(fs.readFileSync(__dirname + `/build/windows/${filename.split(".")[0]}.png`)).toString("base64");
-        }
-
-        fs.writeFileSync(__dirname + "/build/fonts.json", JSON.stringify(fontsObj));
-        fs.writeFileSync(__dirname + "/build/assets.json", JSON.stringify(assetsObj));
-
-        fs.writeFileSync(__dirname + "/build/latestver.txt", winerrAssetsVersion);
-
-        stddel(1);
+        fs.writeFileSync(outputs[0], JSON.stringify(collectFonts()));
+        fs.writeFileSync(outputs[1], JSON.stringify(collectAssets()));
+        fs.writeFileSync(marker, version);
         console.log("✅ BUILD DONE");
     } else {
         console.log("BUILD SKIPPED");
     }
+    const parts = ["assets", "fonts", "sysInfo"].map(name =>
+        zlib.gzipSync(fs.readFileSync(path.join(buildDir, name + ".json"))).toString("base64"));
+    fs.writeFileSync(path.join(buildDir, "gzip"), parts.join("~"));
 }
 
-build().then(() => {
-    let gzipArr = [];
-    for (let name of ["assets", "fonts", "sysInfo"]) {
-        const file = fs.readFileSync(__dirname + `/build/${name}.json`).toString();
-        gzipArr.push(zlib.gzipSync(file).toString("base64"));
-    }
-
-    fs.writeFileSync(__dirname + "/build/gzip", gzipArr.join("~"));
-
-    app.use(express.static(__dirname + "/public"));
+async function start() {
+    await build();
+    const app = express();
+    app.use(express.static(path.join(root, "public")));
     app.use(cookieParser());
+    app.use("/", require("./router"));
+    const port = process.env.PORT ? Number(process.env.PORT) : 3004;
+    if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("Invalid PORT");
+    const server = app.listen(port, () => {
+        console.log("✅ Server running at http://localhost:" + server.address().port + "/");
+    });
+    server.on("error", error => {
+        console.error("Could not start server:", error.message);
+        process.exitCode = 1;
+    });
+    return server;
+}
 
-    // The actual pages are defined in router.js
-    const router = require("./router");
-    app.use("/", router);
+if (require.main === module) {
+    start().catch(error => {
+        console.error("Winerr startup failed:", error);
+        process.exitCode = 1;
+    });
+}
 
-    // Start the server
-    app.listen(3004);
-    console.log("✅ Server running at http://localhost:3004/");
-});
+module.exports = { packSprites, build, start };

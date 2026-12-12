@@ -3,27 +3,30 @@ const express = require('express');
 const router = express.Router();
 
 router.get("/", (req, res) => {
-    const lang = fs.existsSync(__dirname + `/winerr-lang/${req.cookies.winerrLang}.json`) ? req.cookies.winerrLang : "en";
+    const requested = req.cookies?.winerrLang;
+    const lang = ["en", "ru", "uk", "ja"].includes(requested) ? requested : "en";
 
     let html = fs.readFileSync(__dirname + "/generator.html").toString();
-    let langFile = JSON.parse(fs.readFileSync(__dirname + `/winerr-lang/${lang}.json`).toString());
+    let langFile = { ...JSON.parse(fs.readFileSync(__dirname + "/winerr-lang/en.json", "utf8")),
+        ...JSON.parse(fs.readFileSync(__dirname + `/winerr-lang/${lang}.json`, "utf8")) };
     let keys = Object.keys(langFile);
     for (let key of keys) {
-        html = html.replaceAll(`((${key}))`, langFile[key]);
+        html = html.replaceAll(`((${key}))`, () => langFile[key]);
     }
 
-    const version = fs.readFileSync(__dirname + "/version.txt").toString();
+    const version = fs.readFileSync(__dirname + "/version.txt", "utf8").trim();
     html = html.replace("((version))", version); // Input the newest assets version to make the front-end script check for updates
     html = html.replaceAll(`option value="${lang}"`, `option value="${lang}" selected`); // Show the current selected language in the dropdown
     html = html.replaceAll(`lang="((lang))"`, `lang="${lang}"`); // Enhance browser compatibility (e.g. allow page translation)
 
-    let resGZip = fs.readFileSync(__dirname + "/build/gzip").toString();
-    html = html.replaceAll("((icons-length))", resGZip.length);
+    const resourceLength = fs.statSync(__dirname + "/build/gzip").size;
+    html = html.replaceAll("((icons-length))", String(resourceLength));
     return res.send(html);
 })
 
 router.get("/resources", (req, res) => {
-    return res.sendFile(__dirname + "/build/gzip");
+    res.set("Cache-Control", "no-store");
+    return res.type("text/plain").sendFile(__dirname + "/build/gzip");
 });
 
 // Icons list

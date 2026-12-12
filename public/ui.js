@@ -27,102 +27,55 @@ let btn3RecElem = document.querySelector("#btn3-rec");
 let cross = document.querySelector("#cross");
 
 function saveToLocalStorage() {
-    return localStorage.setItem("bak", JSON.stringify({
-        os: sys.value,
-        icon: Math.trunc(Number(icon.value)),
-        title: titleElem.value,
-        content: contentElem.value,
-        button1: {
-            title: btn1Elem.value,
-            disabled: btn1DisElem.checked,
-            rec: btn1RecElem.checked
-        },
-        button2: {
-            title: btn2Elem.value,
-            disabled: btn2DisElem.checked,
-            rec: btn2RecElem.checked
-        },
-        button3: {
-            title: btn3Elem.value,
-            disabled: btn3DisElem.checked,
-            rec: btn3RecElem.checked
-        },
-        cross: cross.checked
-    }));
+    try {
+        localStorage.setItem("bak", JSON.stringify({
+            os: sys.value, icon: Math.trunc(Number(icon.value)),
+            title: titleElem.value, content: contentElem.value,
+            button1: { title: btn1Elem.value, disabled: btn1DisElem.checked, rec: btn1RecElem.checked },
+            button2: { title: btn2Elem.value, disabled: btn2DisElem.checked, rec: btn2RecElem.checked },
+            button3: { title: btn3Elem.value, disabled: btn3DisElem.checked, rec: btn3RecElem.checked },
+            cross: cross.checked,
+            colors: Object.fromEntries(["frame-color", "primary-gradient-color", "secondary-gradient-color"]
+                .map(key => [key, getComputedStyle(root).getPropertyValue("--" + key).trim()]))
+        }));
+    } catch (error) {
+        console.warn("Could not save settings:", error);
+    }
 }
 
-// If any input value in the form changes (e.g. title, or button settings), the entire error info gets autosaved into localStorage
-for (let inputElem of [sys, icon, titleElem, contentElem, btn1Elem, btn1DisElem, btn1RecElem, btn2Elem, btn2DisElem, btn2RecElem, btn3Elem, btn3DisElem, btn3RecElem, cross]) {
-    inputElem.addEventListener("change", () => {
-        saveToLocalStorage();
-    });
-}
-
-// Loading the error backup
 function loadBackup() {
-    if (!localStorage.getItem("bak")) return;
-    const backup = JSON.parse(localStorage.getItem("bak"));
-
-    sys.value = backup.os;
-    icon.value = backup.icon;
-    titleElem.value = backup.title;
-    contentElem.value = backup.content;
-
-    btn1Elem.value = backup.button1.title;
-    btn1DisElem.checked = backup.button1.disabled;
-    btn1RecElem.checked = backup.button1.rec;
-
-    btn2Elem.value = backup.button2.title;
-    btn2DisElem.checked = backup.button2.disabled;
-    btn2RecElem.checked = backup.button2.rec;
-
-    let iconSys = backup.os;
-    if (iconSys == "winvista") iconSys = "win7";
-    if (iconSys == "win3") iconSys = "win31";
-    let iconsCount = Object.keys(assetsArray[iconSys].assets).filter(i => i.startsWith("i-")).length;
-    icon.max = iconsCount;
-
-    const sysInfo = systems[backup.os];
-
-    if (sysInfo.button3Allowed) {
-        btn3Elem.disabled = false;
-        document.querySelector("#btn3dis-label").classList.remove("disabled-label");
-        btn3DisElem.disabled = false;
-        document.querySelector("#btn3rec-label").classList.remove("disabled-label");
-        btn3RecElem.disabled = false;
-
-        btn3Elem.value = backup.button3.title;
-        btn3DisElem.checked = backup.button3.disabled;
-        btn3RecElem.checked = backup.button3.rec;
+    let backup;
+    try {
+        backup = JSON.parse(localStorage.getItem("bak") || "null");
+    } catch (error) {
+        console.warn("Ignoring invalid saved settings:", error);
     }
-
-    if (sysInfo.cross) {
-        document.querySelector(".cross-selector label").classList.remove("disabled-label");
-        cross.disabled = false;
-
-        cross.checked = backup.cross;
+    if (backup && typeof backup === "object") {
+        if ([...sys.options].some(o => o.value === backup.os) && systems[backup.os]) sys.value = backup.os;
+        if (typeof backup.icon === "number") icon.value = backup.icon;
+        if (typeof backup.title === "string") titleElem.value = backup.title;
+        if (typeof backup.content === "string") contentElem.value = backup.content;
+        for (const [value, field, dis, rec] of [
+            [backup.button1, btn1Elem, btn1DisElem, btn1RecElem],
+            [backup.button2, btn2Elem, btn2DisElem, btn2RecElem],
+            [backup.button3, btn3Elem, btn3DisElem, btn3RecElem]
+        ]) {
+            if (!value || typeof value !== "object") continue;
+            if (typeof value.title === "string") field.value = value.title;
+            dis.checked = Boolean(value.disabled);
+            rec.checked = Boolean(value.rec);
+        }
+        cross.checked = Boolean(backup.cross);
     }
-
-    if (sysInfo.recolor) {
-        document.querySelector(".frame-color-wrapper").classList.remove("disabled-color");
-        document.querySelector("#frame-color").classList.remove("disabled-color-prev");
-    }
-
-    if (sysInfo.gradient) {
-        let colors = {
-            "win95": { p: "0,0,128", s: "0,0,128" },
-            "win98": { p: "0,0,128", s: "16,132,208" },
-            "win2k": { p: "10,36,106", s: "166,202,240" }
-        };
-
-        root.style.setProperty("--primary-gradient-color", colors[backup.os].p);
-        root.style.setProperty("--secondary-gradient-color", colors[backup.os].s);
-
-        document.querySelector(".primary-gradient-color-wrapper").classList.remove("disabled-color");
-        document.querySelector("#primary-gradient-color").classList.remove("disabled-color-prev");
-
-        document.querySelector(".secondary-gradient-color-wrapper").classList.remove("disabled-color");
-        document.querySelector("#secondary-gradient-color").classList.remove("disabled-color-prev");
+    updateSystem();
+    if (backup && backup.colors && typeof backup.colors === "object") {
+        for (const key of ["frame-color", "primary-gradient-color", "secondary-gradient-color"]) {
+            const color = backup.colors[key];
+            if (typeof color !== "string") continue;
+            const parts = color.split(",").map(Number);
+            if (parts.length === 3 && parts.every(n => Number.isInteger(n) && n >= 0 && n <= 255))
+                root.style.setProperty("--" + key, parts.join(","));
+        }
     }
 }
 
@@ -130,99 +83,77 @@ let BGobj = {};
 let assetsArray = {};
 let fonts = {};
 let systems = {};
-async function load() {
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-    let savedVersion = await idbKeyval.get("version");
-    let gzipRes = "";
-    let iconsGzip = "";
-    let fontsGzip = "";
-    let sysInfoGzip = "";
+let ready = false;
+let modalClosing = false;
 
-    // Check if the last downloaded version matches the actual newest one.
-    // If it does, start downloading an update. If it doesn't, just load
-    // the cached assets and move on.
-    if (savedVersion != version) {
-        modalContent.innerHTML = loadingAssets;
-
-        // Send the request to start downloading resources
-        const reqResources = await fetch("/resources");
-        const reader = reqResources.body.getReader();
-
-        let receivedLength = 0;
-
-        // This loop over here tracks how much data was downloaded, and
-        // displays it as a percentage
-        while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-
-            receivedLength += value.length;
-
-            // Divide the downloaded data size out by the full data size
-            // (provided by the server), multiply it by 100 to make it a
-            // percentage and leave only 2 decimal places
-            const percentage = ((receivedLength / iconsLength) * 100).toFixed(2);
-            gzipRes += new TextDecoder().decode(value);
-            modalContent.innerHTML = `${loadingAssets.replace("...", "")}: ${(receivedLength / 1048576).toFixed(2)} MB / ${(iconsLength / 1048576).toFixed(2)} MB (${percentage}%)`;
-        }
-
-        iconsGzip = gzipRes.split("~")[0];
-        fontsGzip = gzipRes.split("~")[1];
-
-        sysInfoGzip = gzipRes.split("~")[2];
-
-        await idbKeyval.set("version", version);
-        await idbKeyval.set("sysInfo", sysInfoGzip);
-        await idbKeyval.set("assets", iconsGzip);
-        await idbKeyval.set("fonts", fontsGzip);
-    } else {
-        // No update available
-
-        iconsGzip = await idbKeyval.get("assets");
-        fontsGzip = await idbKeyval.get("fonts");
-        sysInfoGzip = await idbKeyval.get("sysInfo");
-    }
-
-    const assetsObjGzip = iconsGzip;
-    const fontsObjGzip = fontsGzip;
-    modalContent.innerHTML = extractingAssets;
-
-    // Here comes the extracting process. winerr uses Gzip compression to reduce
-    // the assets size, but of course, it requires a few additional steps. In
-    // this exact case, the pako library is used to un-gzip the encoded chunk.
-
-    // Starting off with system data.
-    const gzippedSysData = atob(sysInfoGzip);
-    const sysDataArray = Uint8Array.from(gzippedSysData, c => c.charCodeAt(0));
-    systems = JSON.parse(new TextDecoder().decode(pako.ungzip(sysDataArray)));
-
-    // Then assets and icons.
-    const gzippedAssetsData = atob(assetsObjGzip);
-    const assetsDataArray = Uint8Array.from(gzippedAssetsData, c => c.charCodeAt(0));
-    assetsArray = JSON.parse(new TextDecoder().decode(pako.ungzip(assetsDataArray)));
-
-    // Lastly, fonts.
-    const gzippedFontsData = atob(fontsObjGzip);
-    const fontsDataArray = Uint8Array.from(gzippedFontsData, c => c.charCodeAt(0));
-    fonts = JSON.parse(new TextDecoder().decode(pako.ungzip(fontsDataArray)));
-
-    // Once the extracting process is over, the modal window gets closed.
-    modal.style.translate = "0 -32px";
-    modal.style.opacity = 0;
-
-    overlay.style.opacity = 0;
-    overlay.style.pointerEvents = "none";
-    document.querySelector("body").style.overflowY = "visible";
-
-    setTimeout(() => {
-        modalWrapper.style.display = "none";
-        overlay.style.display = "none";
-    }, 375);
-
-    loadBackup();
+function decodeResources(parts) {
+    if (!Array.isArray(parts) || parts.length !== 3 || parts.some(p => typeof p !== "string" || !p))
+        throw new Error("Incomplete resource bundle");
+    const unpack = data => JSON.parse(new TextDecoder().decode(
+        pako.ungzip(Uint8Array.from(atob(data), c => c.charCodeAt(0)))));
+    const [assets, fontData, systemData] = parts.map(unpack);
+    if (!assets.win1?.assets || !fontData.Fixedsys?.bold?.info || !systemData.win11)
+        throw new Error("Invalid resource bundle");
+    return [assets, fontData, systemData];
 }
 
-load();
+async function downloadResources() {
+    modalContent.textContent = loadingAssets;
+    const response = await fetch("/resources", { cache: "no-store" });
+    if (!response.ok) throw new Error("Resource download failed (HTTP " + response.status + ")");
+    if (!response.body || !response.body.getReader) return (await response.text()).split("~");
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    const chunks = [];
+    let received = 0;
+    while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        received += value.byteLength;
+        chunks.push(decoder.decode(value, { stream: true }));
+        const progress = iconsLength > 0 ? " / " + (iconsLength / 1048576).toFixed(2) + " MB (" +
+            Math.min(100, received / iconsLength * 100).toFixed(2) + "%)" : "";
+        modalContent.textContent = loadingAssets.replace("...", "") + ": " +
+            (received / 1048576).toFixed(2) + " MB" + progress;
+    }
+    chunks.push(decoder.decode());
+    return chunks.join("").split("~");
+}
+
+async function load() {
+    generateBtn.disabled = true;
+    try {
+        let decoded;
+        try {
+            const cached = await idbKeyval.get("resources-v2");
+            if (cached?.version === version) decoded = decodeResources(cached.parts);
+        } catch (error) {
+            console.warn("Ignoring unavailable or invalid cached assets:", error);
+        }
+        if (!decoded) {
+            const parts = await downloadResources();
+            modalContent.textContent = extractingAssets;
+            decoded = decodeResources(parts);
+            try {
+                await idbKeyval.set("resources-v2", { version, parts });
+            } catch (error) {
+                console.warn("Could not cache assets:", error);
+            }
+        }
+        [assetsArray, fonts, systems] = decoded;
+        loadBackup();
+        ready = true;
+        closeModal();
+    } catch (error) {
+        console.error(error);
+        showModalError(error);
+        modalCross.style.display = "none";
+        const retry = document.createElement("button");
+        retry.textContent = "Retry";
+        retry.addEventListener("click", () => location.reload());
+        modalContent.append(document.createElement("br"), retry);
+    }
+}
 
 let sysFontObj = {
     "win1": "Fixedsys",
@@ -387,68 +318,52 @@ const shift = {
 
 // Calculate the width of a string of text in pixels
 function testBitmaps(content, isBold = false, isLarge = false, vgasysr = false) {
-    let fontface = sysFontObj[sys.value];
-
-    if (isLarge) fontface = "SegoeUI_11pt";
-    if (vgasysr) fontface = "vgasysr"
-    if (sys.value == "winxp" && isBold) fontface = "TrebuchetMS";
-
-    const initFontface = fontface;
-
-    let chars = _.split(content, "");
-    if (chars[chars.length - 1] == "") chars.pop();
-    let charsWidth = 0;
-
-    // Windows 1.0 uses Fixedsys, which is a monospaced font. It essentially
-    // means that every character has the same width. So we can safely multiply
-    // the content's length by 8 (the width of a character in Fixedsys).
-    if (sys.value == "win1") return chars.length * 8;
-    let charsInfo = fonts[fontface][isBold ? "bold" : "regular"].info;
+    let baseFont = sysFontObj[sys.value];
+    if (isLarge) baseFont = "SegoeUI_11pt";
+    if (vgasysr) baseFont = "vgasysr";
+    if (sys.value === "winxp" && isBold) baseFont = "TrebuchetMS";
+    const style = isBold ? "bold" : "regular";
+    const chars = _.split(content, "");
+    if (sys.value === "win1") return chars.length * 8;
+    const infoFor = face => (fonts[face][style] || fonts[face].regular || fonts[face].bold).info;
+    const baseInfo = infoFor(baseFont);
+    const emojiFont = !isLarge && ({ win8: "EMOJI_8", win10: "EMOJI_10", win11: "EMOJI_11" }[sys.value]);
+    let width = 0;
     for (const char of chars) {
-        if (["win31", "win3"].includes(sys.value) && MSUIGothicRegex.test(char)) {
-            fontface = "MSGothic";
-            charsInfo = fonts.MSGothic.regular.info;
-        } else if (["win95", "win98", "win2k", "winwh", "winxp", "winlh-4093"].includes(sys.value) && MSUIGothicRegex.test(char)) {
-            fontface = "MSUIGothic";
-            charsInfo = fonts.MSUIGothic[isBold ? "bold" : "regular"].info;
-        } else if (["winvista", "win7", "win8", "win10", "win11"].includes(sys.value)) {
-            if (MeiryoRegex.test(char)) {
-                if (["winvista", "win7", "win8"].includes(sys.value)) {
-                    fontface = "Meiryo";
-                } else {
-                    fontface = "YuGothicUI";
-                }
-                charsInfo = fonts[fontface].regular.info;
-            }
+        let face = baseFont;
+        let key = char.codePointAt(0);
+        if (emojiFont && fonts[emojiFont].regular.info[char]) {
+            face = emojiFont;
+            key = char;
+        } else if (!isLarge && MSUIGothicRegex.test(char)) {
+            if (["win31", "win3"].includes(sys.value)) face = "MSGothic";
+            else if (["win95", "win98", "win2k", "winwh", "winxp", "winlh-4093"].includes(sys.value)) face = "MSUIGothic";
         }
-
-        if (!charsInfo[char.charCodeAt(0)]) {
-            fontface = initFontface;
-            charsInfo = fonts[fontface][isBold ? "bold" : "regular"].info;
+        if (face === baseFont && !isLarge && MeiryoRegex.test(char)) {
+            if (["winvista", "win7", "win8"].includes(sys.value)) face = "Meiryo";
+            else if (["win10", "win11"].includes(sys.value)) face = "YuGothicUI";
         }
-
-        let charWidth = emojiRegex().exec(char) ? 14 : charsInfo[char.charCodeAt(0)].w;
-
-        // Slight font offsets
-        let addPx = 1;
-        if (["SegoeUI_11pt", "MSGothic", "EMOJI_10", "EMOJI_11"].includes(fontface)) addPx = 2;
-        if (["SegoeUI_9pt", "YuGothicUI", "Meiryo"].includes(fontface)) addPx = 0;
-
-        charsWidth += charWidth + addPx;
-        if (shift[fontface]) {
-            charsWidth -= shift[fontface][char] ? Number(shift[fontface][char].split(",")[0]) : 0;
-            charsWidth += shift[fontface][char] ? Number(shift[fontface][char].split(",")[1]) : 0;
+        const info = infoFor(face);
+        let glyph = info[key] || info[9633] || info[63] || info[32];
+        if (!glyph) {
+            face = baseFont;
+            glyph = baseInfo[char.codePointAt(0)] || baseInfo[9633] || baseInfo[63] || baseInfo[32];
         }
-
-        if (MeiryoRegex.test(char) && charsInfo[char.charCodeAt(0)] && ["win10", "win11"].includes(sys.value)) charsWidth += charsInfo[char.charCodeAt(0)].o;
+        if (!glyph) continue;
+        let add = ["SegoeUI_11pt", "MSGothic", "EMOJI_10", "EMOJI_11"].includes(face) ? 2 : 1;
+        if (["SegoeUI_9pt", "YuGothicUI", "Meiryo", "EMOJI_8"].includes(face)) add = 0;
+        const offsets = shift[face]?.[char]?.split(",").map(Number) || [0, 0];
+        width += glyph.w + add - offsets[0] + offsets[1];
+        if (face === "YuGothicUI") width += glyph.o || 0;
     }
-    return charsWidth;
+    return width;
 }
 
 // The following code is triggered every time the OS value is changed
-sys.addEventListener("change", async (e) => {
-    const sysname = e.target.value;
+function updateSystem() {
+    const sysname = sys.value;
     let sysInfo = systems[sysname];
+    if (!sysInfo) return;
 
     // Windows Vista/7 (Basic) (codename "winvista") has the same icons as Windows
     // Vista/7 (Aero) (codename "win7"). Windows 3.0 (codename "win3") shares icons
@@ -456,8 +371,10 @@ sys.addEventListener("change", async (e) => {
     let iconSys = sysname;
     if (iconSys == "winvista") iconSys = "win7";
     if (iconSys == "win3") iconSys = "win31";
-    let iconsCount = Object.keys(assetsArray[iconSys].assets).filter(i => i.startsWith("i-")).length;
-    icon.max = iconsCount;
+    const ids = Object.keys(assetsArray[iconSys].assets).filter(i => i.startsWith("i-")).map(i => Number(i.slice(2)));
+    icon.min = Math.min(...ids);
+    icon.max = Math.max(...ids);
+    icon.value = Math.max(Number(icon.min), Math.min(Number(icon.max), Math.trunc(Number(icon.value)) || Number(icon.min)));
 
     // If adding the third button is allowed (every OS except for Windows 1.0),
     // enable the input fields for Button 3. If not, do the opposite.
@@ -530,198 +447,98 @@ sys.addEventListener("change", async (e) => {
         document.querySelector(".secondary-gradient-color-wrapper").classList.add("disabled-color");
         document.querySelector("#secondary-gradient-color").classList.add("disabled-color-prev");
     }
-});
+    syncButtons();
+}
 
-// Windows error messages can't have more than one recommended button,
-// so we have to disable the "recommended" checkbox on other buttons.
-// Furthermore, the recommended button can't be marked as disabled at
-// the same time.
-
-// Doing this process for Button 1
-btn1RecElem.addEventListener("click", (e) => {
-    if (e.target.checked) {
-        document.querySelector("#btn1dis-label").classList.add("disabled-label");
-        btn1DisElem.disabled = true;
-        btn1DisElem.checked = false;
-
-        document.querySelector("#btn2rec-label").classList.add("disabled-label");
-        btn2RecElem.disabled = true;
-        btn2RecElem.checked = false;
-        if (systems[sys.value].button3Allowed) {
-            document.querySelector("#btn3rec-label").classList.add("disabled-label");
-            btn3RecElem.disabled = true;
-            btn3RecElem.checked = false;
-        }
-    } else {
-        document.querySelector("#btn1dis-label").classList.remove("disabled-label");
-        btn1DisElem.disabled = false;
-
-        document.querySelector("#btn2rec-label").classList.remove("disabled-label");
-        btn2RecElem.disabled = false;
-        if (systems[sys.value].button3Allowed) {
-            document.querySelector("#btn3rec-label").classList.remove("disabled-label");
-            btn3RecElem.disabled = false;
-        }
+function syncButtons(preferred) {
+    const allow3 = Boolean(systems[sys.value]?.button3Allowed);
+    const groups = [[btn1DisElem, btn1RecElem], [btn2DisElem, btn2RecElem], [btn3DisElem, btn3RecElem]];
+    const available = groups.slice(0, allow3 ? 3 : 2);
+    const selected = available.find(([dis, rec]) => rec === preferred && rec.checked) ||
+        available.find(([dis, rec]) => rec.checked && !dis.checked);
+    for (const [dis, rec] of groups) {
+        const active = available.some(pair => pair[0] === dis);
+        if (!active || (selected && rec !== selected[1])) rec.checked = false;
+        if (rec.checked) dis.checked = false;
+        dis.disabled = !active || rec.checked;
+        rec.disabled = !active || dis.checked || Boolean(selected && rec !== selected[1]);
+        document.querySelector('label[for="' + dis.id + '"]').classList.toggle("disabled-label", dis.disabled);
+        document.querySelector('label[for="' + rec.id + '"]').classList.toggle("disabled-label", rec.disabled);
     }
-});
+}
 
-// Doing this process for Button 2
-btn2RecElem.addEventListener("click", (e) => {
-    if (e.target.checked) {
-        document.querySelector("#btn2dis-label").classList.add("disabled-label");
-        btn2DisElem.disabled = true;
-        btn2DisElem.checked = false;
+sys.addEventListener("change", () => { if (ready) { updateSystem(); saveToLocalStorage(); } });
+for (const el of [btn1DisElem, btn1RecElem, btn2DisElem, btn2RecElem, btn3DisElem, btn3RecElem]) {
+    el.addEventListener("change", () => { if (ready) { syncButtons(el); saveToLocalStorage(); } });
+}
+for (const el of [icon, titleElem, contentElem, btn1Elem, btn2Elem, btn3Elem, cross]) {
+    el.addEventListener("change", saveToLocalStorage);
+}
 
-        document.querySelector("#btn1rec-label").classList.add("disabled-label");
-        btn1RecElem.disabled = true;
-        btn1RecElem.checked = false;
-        if (systems[sys.value].button3Allowed) {
-            document.querySelector("#btn3rec-label").classList.add("disabled-label");
-            btn3RecElem.disabled = true;
-            btn3RecElem.checked = false;
-        }
-    } else {
-        document.querySelector("#btn2dis-label").classList.remove("disabled-label");
-        btn2DisElem.disabled = false;
-
-        document.querySelector("#btn1rec-label").classList.remove("disabled-label");
-        btn1RecElem.disabled = false;
-        if (systems[sys.value].button3Allowed) {
-            document.querySelector("#btn3rec-label").classList.remove("disabled-label");
-            btn3RecElem.disabled = false;
-        }
-    }
-});
-
-// Doing this process for Button 3
-btn3RecElem.addEventListener("click", (e) => {
-    if (e.target.checked) {
-        document.querySelector("#btn3dis-label").classList.add("disabled-label");
-        btn3DisElem.disabled = true;
-        btn3DisElem.checked = false;
-
-        document.querySelector("#btn1rec-label").classList.add("disabled-label");
-        btn1RecElem.disabled = true;
-        btn1RecElem.checked = false;
-        document.querySelector("#btn2rec-label").classList.add("disabled-label");
-        btn2RecElem.disabled = true;
-        btn2RecElem.checked = false;
-    } else {
-        document.querySelector("#btn3dis-label").classList.remove("disabled-label");
-        btn3DisElem.disabled = false;
-
-        document.querySelector("#btn1rec-label").classList.remove("disabled-label");
-        btn1RecElem.disabled = false;
-        document.querySelector("#btn2rec-label").classList.remove("disabled-label");
-        btn2RecElem.disabled = false;
-    }
-});
-
-// Once the "Generate!" button is hit, this code executes
 let generateBtn = document.querySelector(".generate");
+
+function showModalError(error) {
+    modalCross.style.display = "inline-block";
+    modalTitleWrapper.classList.remove("title-warn", "title-success", "title-info");
+    modalTitleWrapper.classList.add("title-error");
+    modalTitle.textContent = "Error!";
+    modalIcon.src = "./svg/warn.svg";
+    modalIcon.classList.remove("hourglass");
+    modalContent.style.alignItems = "center";
+    modalContent.textContent = error.name + ": " + error.message;
+}
+
 generateBtn.addEventListener("click", async () => {
+    if (!ready || modalClosing || generateBtn.disabled) return;
     generateBtn.disabled = true;
     modalWrapper.style.display = "flex";
     overlay.style.display = "block";
+    modal.style.opacity = 1;
+    modalContent.textContent = generating;
+    modal.style.translate = "0 0px";
+    overlay.style.pointerEvents = "auto";
+    overlay.style.opacity = 1;
+    document.body.style.overflowY = "hidden";
 
-    setTimeout(async () => {
-        modal.style.opacity = 1;
-        modalContent.innerHTML = generating;
-        modal.style.translate = "0 0px";
-
-        overlay.style.pointerEvents = "auto";
-        overlay.style.opacity = 1;
-        document.querySelector("body").style.overflowY = "hidden";
-
-        let totalTime;
-        try {
-            let eStart = performance.now();
-            await createError(sys.value,
-                titleElem.value,
-                contentElem.value,
-                Math.trunc(Number(icon.value)),
-                {
-                    name: btn1Elem.value,
-                    disabled: btn1DisElem.checked,
-                    rec: btn1RecElem.checked
-                }, {
-                name: btn2Elem.value,
-                disabled: btn2DisElem.checked,
-                rec: btn2RecElem.checked
-            }, {
-                name: btn3Elem.value,
-                disabled: btn3DisElem.checked,
-                rec: btn3RecElem.checked
-            }, cross.checked,
-                `rgb(${getComputedStyle(root).getPropertyValue("--frame-color")})`,
-                `rgb(${getComputedStyle(root).getPropertyValue("--primary-gradient-color")})`,
-                `rgb(${getComputedStyle(root).getPropertyValue("--secondary-gradient-color")})`);
-
-            let eFinish = performance.now();
-            totalTime = (eFinish - eStart).toFixed(1);
-            console.log(totalTime)
-        } catch (e) {
-            // In case any error happens
-            console.error(e);
-            modalCross.style.display = "inline-block";
-            modalTitleWrapper.classList.add("title-error");
-            modalTitleWrapper.classList.remove("title-warn");
-            modalTitle.innerHTML = `Error!`;
-            modalContent.style.alignItems = "center";
-            modalIcon.classList.remove("hourglass");
-            modalContent.innerHTML = `${e.name}: ${e.message}`;
-            return;
+    try {
+        await new Promise(resolve => setTimeout(resolve, 5));
+        const start = performance.now();
+        await createError(sys.value, titleElem.value, contentElem.value, Number(icon.value),
+            { name: btn1Elem.value, disabled: btn1DisElem.checked, rec: btn1RecElem.checked },
+            { name: btn2Elem.value, disabled: btn2DisElem.checked, rec: btn2RecElem.checked },
+            { name: btn3Elem.disabled ? "" : btn3Elem.value, disabled: btn3DisElem.checked, rec: btn3RecElem.checked },
+            !cross.disabled && cross.checked,
+            "rgb(" + getComputedStyle(root).getPropertyValue("--frame-color") + ")",
+            "rgb(" + getComputedStyle(root).getPropertyValue("--primary-gradient-color") + ")",
+            "rgb(" + getComputedStyle(root).getPropertyValue("--secondary-gradient-color") + ")");
+        if (sys.value === "winlh-4093") {
+            errorCanvas.getContext("2d").drawImage(document.querySelector("#test-canvas"), 0, 0);
         }
-
-        async function returnError() {
-            const errorB64 = errorCanvas.toDataURL();
-            const ctx = errorCanvas.getContext("2d");
-            ctx.reset();
-
-            let img = new Image();
-            img.src = errorB64;
-            img.onload = () => {
-                modalCross.style.display = "inline-block";
-                modalTitleWrapper.classList.add("title-success");
-                modalTitleWrapper.classList.remove("title-warn");
-                modalTitle.innerHTML = done;
-                modalIcon.src = checkB64;
-                modalIcon.classList.remove("hourglass");
-                modalContent.style.alignItems = "center";
-
-                // Windows Longhorn uses glow effects for titles. On some browsers
-                // the title for this OS doesn't get drawn on canvas for some reason,
-                // so I render the title on a separate canvas with effects, render it as
-                // PNG, add to the main canvas, and then render that as PNG and show it
-                // to the end user.
-                if (sys.value == "winlh-4093") {
-                    modalContent.innerHTML = `<canvas id="final-canvas" width="${img.width}" height="${img.height}"></canvas><small style="opacity:.5">${tookTime.replace("{{ms}}", totalTime)}</small>`;
-                    let finalCanvas = document.querySelector("#final-canvas");
-                    let finalCtx = finalCanvas.getContext("2d");
-                    finalCtx.drawImage(img, 0, 0);
-
-                    let titleImg = new Image();
-                    titleImg.src = document.querySelector("#test-canvas").toDataURL();
-                    titleImg.onload = () => {
-                        finalCtx.drawImage(titleImg, 0, 0);
-                    }
-
-                    setTimeout(() => {
-                        let finalB64 = finalCanvas.toDataURL();
-
-                        modalContent.innerHTML = `<img src="${finalB64}"><small style="opacity:.5">${tookTime.replace("{{ms}}", totalTime)}</small>`;
-                    }, 200)
-                } else {
-                    modalContent.innerHTML = `<img src="${errorB64}"><small style="opacity:.5">${tookTime.replace("{{ms}}", totalTime)}</small>`;
-                }
-            }
-        }
-        setTimeout(returnError, 20)
-    }, 5);
-})
+        const data = errorCanvas.toDataURL("image/png");
+        if (data === "data:,") throw new Error("The generated image exceeds the browser's canvas limits");
+        const img = new Image();
+        img.src = data;
+        const time = document.createElement("small");
+        time.style.opacity = ".5";
+        time.textContent = tookTime.replace("{{ms}}", (performance.now() - start).toFixed(1));
+        modalContent.replaceChildren(img, time);
+        modalCross.style.display = "inline-block";
+        modalTitleWrapper.classList.add("title-success");
+        modalTitleWrapper.classList.remove("title-warn");
+        modalTitle.textContent = done;
+        modalIcon.src = checkB64;
+        modalIcon.classList.remove("hourglass");
+        modalContent.style.alignItems = "center";
+    } catch (error) {
+        console.error(error);
+        showModalError(error);
+    }
+});
 
 function closeModal() {
-    generateBtn.disabled = false;
+    if (modalClosing) return;
+    modalClosing = true;
+    modalCross.style.display = "none";
     modal.style.translate = "0 -32px";
     modal.style.opacity = 0;
 
@@ -743,6 +560,8 @@ function closeModal() {
         modalCross.style.display = "none";
 
         overlay.style.display = "none";
+        modalClosing = false;
+        generateBtn.disabled = !ready;
     }, 375);
 }
 
@@ -768,7 +587,7 @@ let colorPickers = document.querySelectorAll(".color-prev");
 for (let colorPicker of colorPickers) {
     colorPicker.addEventListener("click", (e) => {
         // If the color picker is disabled, we don't want it to do anything when clicking
-        if (e.target.classList.contains("disabled-color-prev")) return;
+        if (!ready || modalClosing || modalWrapper.style.display === "flex" || e.target.classList.contains("disabled-color-prev")) return;
 
         modalWrapper.style.display = "flex";
         overlay.style.display = "block";
@@ -832,6 +651,7 @@ for (let colorPicker of colorPickers) {
                     bElem.value = parseInt(bHex, 16);
 
                     root.style.setProperty(`--${e.target.id}`, `${parseInt(rHex, 16)}, ${parseInt(gHex, 16)}, ${parseInt(bHex, 16)}`);
+                    saveToLocalStorage();
                 } else if (value.length > 6) {
                     evt.target.value = value.slice(0, 6);
                 }
@@ -840,12 +660,13 @@ for (let colorPicker of colorPickers) {
             // Converting RGB to HEX
             for (let cElem of [rElem, gElem, bElem]) {
                 cElem.addEventListener("input", (evt) => {
-                    if (evt.target.value > 255) evt.target.value = 255;
+                    evt.target.value = Math.max(0, Math.min(255, Math.trunc(Number(evt.target.value)) || 0));
                     let rHex = Number(rElem.value).toString(16).length == 1 ? `0${Number(rElem.value).toString(16)}` : Number(rElem.value).toString(16);
                     let gHex = Number(gElem.value).toString(16).length == 1 ? `0${Number(gElem.value).toString(16)}` : Number(gElem.value).toString(16);
                     let bHex = Number(bElem.value).toString(16).length == 1 ? `0${Number(bElem.value).toString(16)}` : Number(bElem.value).toString(16);
                     hexElem.value = rHex + gHex + bHex;
                     root.style.setProperty(`--${e.target.id}`, `${rElem.value ? rElem.value : "0"}, ${gElem.value ? gElem.value : "0"}, ${bElem.value ? bElem.value : "0"}`);
+                    saveToLocalStorage();
                 })
             }
         }, 5);
@@ -859,3 +680,5 @@ for (let colorPicker of colorPickers) {
         modalContent.style.alignItems = "center";
     })
 }
+
+load();
