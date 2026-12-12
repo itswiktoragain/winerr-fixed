@@ -444,3 +444,174 @@ input[type="checkbox"]:disabled {
         justify-content: center;
     }
 }
+
+/* Icon selection: original Windows art, without a separate icon-ID page. */
+#icon-picker-open {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    text-align: left;
+    width: 100%;
+    padding: 8px 12px;
+    border: 1px solid #444;
+    border-radius: 2px;
+    background: #111;
+    cursor: pointer;
+}
+
+#icon-picker-open:disabled {
+    opacity: .5;
+    cursor: default;
+}
+
+#icon-picker-open:not(:disabled):hover {
+    border-color: #22b9ff;
+    background: #222;
+}
+
+.icon-picker-text {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.icon-picker-text small,
+.icon-choice-id {
+    color: #b6b6b6;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+}
+
+.icon-picker-chevron {
+    width: 7px;
+    height: 7px;
+    border-right: 2px solid #ccc;
+    border-bottom: 2px solid #ccc;
+    transform: rotate(45deg);
+    margin: -4px 4px 0 2px;
+}
+
+.icon-art {
+    display: grid;
+    place-items: center;
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+    background: #c4c7ca;
+    border: 1px solid #90949a;
+    box-sizing: border-box;
+}
+
+.icon-art canvas {
+    display: block;
+    width: 40px;
+    height: 40px;
+    image-rendering: pixelated;
+}
+
+#icon-picker {
+    box-sizing: border-box;
+    width: min(660px, calc(100vw - 24px));
+    max-height: min(76vh, 680px);
+    padding: 0;
+    background: #191919;
+    color: #fff;
+    border: 1px solid #525252;
+    border-radius: 2px;
+    box-shadow: 0 8px 36px #0009;
+    overflow: hidden;
+}
+
+#icon-picker[open] {
+    display: flex;
+    flex-direction: column;
+}
+
+#icon-picker::backdrop {
+    background: rgba(0, 0, 0, .66);
+}
+
+.icon-picker-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 16px;
+    border-bottom: 1px solid #383838;
+    flex-shrink: 0;
+}
+
+.icon-picker-header h2 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 600;
+}
+
+.icon-picker-header p {
+    margin: 5px 0 0;
+    font-size: 12px;
+    color: #b6b6b6;
+}
+
+#icon-picker-close {
+    border: 1px solid #494949;
+    border-radius: 2px;
+    cursor: pointer;
+}
+
+#icon-picker-status {
+    padding: 16px;
+    margin: 0;
+    text-align: center;
+}
+
+#icon-picker-status[hidden] {
+    display: none;
+}
+
+#icon-picker-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+    gap: 6px;
+    align-content: start;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    min-height: 0;
+    padding: 12px;
+    scrollbar-color: #555 #1b1b1b;
+}
+
+.icon-choice {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-width: 0;
+    height: 72px;
+    padding: 4px 2px;
+    background: #222;
+    border: 1px solid #383838;
+    border-radius: 2px;
+    box-shadow: none;
+    cursor: pointer;
+    transition: none;
+}
+
+.icon-choice:hover {
+    background: #303030;
+    border-color: #8c8c8c;
+}
+
+.icon-choice[aria-pressed="true"] {
+    border-color: #22b9ff;
+    background: #123b50;
+    box-shadow: inset 0 0 0 1px #22b9ff;
+}
+
+#icon-picker button:focus-visible,
+#icon-picker-open:focus-visible {
+    outline: 2px solid #8adfff;
+    outline-offset: -2px;
+}

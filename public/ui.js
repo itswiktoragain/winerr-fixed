@@ -365,16 +365,7 @@ function updateSystem() {
     let sysInfo = systems[sysname];
     if (!sysInfo) return;
 
-    // Windows Vista/7 (Basic) (codename "winvista") has the same icons as Windows
-    // Vista/7 (Aero) (codename "win7"). Windows 3.0 (codename "win3") shares icons
-    // with 3.1 (codename "win31").
-    let iconSys = sysname;
-    if (iconSys == "winvista") iconSys = "win7";
-    if (iconSys == "win3") iconSys = "win31";
-    const ids = Object.keys(assetsArray[iconSys].assets).filter(i => i.startsWith("i-")).map(i => Number(i.slice(2)));
-    icon.min = Math.min(...ids);
-    icon.max = Math.max(...ids);
-    icon.value = Math.max(Number(icon.min), Math.min(Number(icon.max), Math.trunc(Number(icon.value)) || Number(icon.min)));
+    iconPicker.update(assetsArray, sysname, sys.selectedOptions[0].textContent);
 
     // If adding the third button is allowed (every OS except for Windows 1.0),
     // enable the input fields for Button 3. If not, do the opposite.
@@ -491,6 +482,7 @@ function showModalError(error) {
 generateBtn.addEventListener("click", async () => {
     if (!ready || modalClosing || generateBtn.disabled) return;
     generateBtn.disabled = true;
+    iconPicker.setEnabled(false);
     modalWrapper.style.display = "flex";
     overlay.style.display = "block";
     modal.style.opacity = 1;
@@ -562,6 +554,7 @@ function closeModal() {
         overlay.style.display = "none";
         modalClosing = false;
         generateBtn.disabled = !ready;
+        iconPicker.setEnabled(ready);
     }, 375);
 }
 
@@ -588,6 +581,7 @@ for (let colorPicker of colorPickers) {
     colorPicker.addEventListener("click", (e) => {
         // If the color picker is disabled, we don't want it to do anything when clicking
         if (!ready || modalClosing || modalWrapper.style.display === "flex" || e.target.classList.contains("disabled-color-prev")) return;
+        iconPicker.setEnabled(false);
 
         modalWrapper.style.display = "flex";
         overlay.style.display = "block";
@@ -681,4 +675,16 @@ for (let colorPicker of colorPickers) {
     })
 }
 
+const iconPicker = new WinerrIconPicker({
+    value: icon,
+    trigger: document.querySelector("#icon-picker-open"),
+    preview: document.querySelector("#icon-preview"),
+    currentId: document.querySelector("#icon-current-id"),
+    dialog: document.querySelector("#icon-picker"),
+    grid: document.querySelector("#icon-picker-grid"),
+    status: document.querySelector("#icon-picker-status"),
+    systemLabel: document.querySelector("#icon-picker-system"),
+    closeButton: document.querySelector("#icon-picker-close"),
+    onSelect: saveToLocalStorage
+});
 load();

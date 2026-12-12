@@ -115,9 +115,13 @@
                         <textarea id="err-desc" name="err-desc"></textarea>
                     </div>
                     <div class="selector">
-                        <label for="icon">((icon-id)):</label>
-                        <input type="number" id="icon" min="1" max="8" value="1"> <small><a
-                                href="./icons">((icon-ids))</a></small>
+                        <label for="icon-picker-open">((icon-select)):</label>
+                        <input type="hidden" id="icon" name="icon" value="1">
+                        <button type="button" id="icon-picker-open" aria-haspopup="dialog" aria-controls="icon-picker" disabled>
+                            <span class="icon-art"><canvas id="icon-preview" width="40" height="40" aria-hidden="true"></canvas></span>
+                            <span class="icon-picker-text"><span>((icon-choose))</span><small id="icon-current-id">#1</small></span>
+                            <span class="icon-picker-chevron" aria-hidden="true"></span>
+                        </button>
                     </div>
                 </div>
                 <div class="card-winerr selectors-long">
@@ -197,6 +201,19 @@
     <footer class="footer">
         <span>© 2026 shikoshib</span>
     </footer>
+    <dialog id="icon-picker" aria-labelledby="icon-picker-title"
+        data-icon-label="((icon-id))" data-loading="((icon-loading))" data-error="((icon-load-error))">
+        <div class="icon-picker-header">
+            <div>
+                <h2 id="icon-picker-title">((icon-choose))</h2>
+                <p id="icon-picker-system"></p>
+            </div>
+            <button type="button" id="icon-picker-close" autofocus aria-label="((icon-close))">((icon-close))</button>
+        </div>
+        <p id="icon-picker-status" role="status" hidden></p>
+        <div id="icon-picker-grid" role="group" aria-labelledby="icon-picker-title"></div>
+    </dialog>
+    <script src="./icon-picker.js"></script>
     <script src="./createError.js"></script>
     <script src="./ui.js"></script>
 </body>

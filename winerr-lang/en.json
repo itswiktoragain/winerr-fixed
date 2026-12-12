@@ -28,5 +28,10 @@
     "win9xonly": "Only for Windows 95, 98 and 2000.",
     "dl-btn": "Download",
     "attention": "Warning!",
-    "took-time": "Took {{ms}} ms to generate."
+    "took-time": "Took {{ms}} ms to generate.",
+    "icon-select": "Icon",
+    "icon-choose": "Choose an icon",
+    "icon-close": "Close",
+    "icon-loading": "Loading icons...",
+    "icon-load-error": "Could not load the icons. Close the picker and try again."
 }

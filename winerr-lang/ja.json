@@ -28,5 +28,10 @@
     "win9xonly": "Windows 95、98、2000のみです。",
     "dl-btn": "ダウンロード",
     "attention": "警告！",
-    "took-time": "生成処理に{{ms}}ミリ秒かかりました。"
+    "took-time": "生成処理に{{ms}}ミリ秒かかりました。",
+    "icon-select": "アイコン",
+    "icon-choose": "アイコンを選択",
+    "icon-close": "閉じる",
+    "icon-loading": "アイコンを読み込み中...",
+    "icon-load-error": "アイコンを読み込めませんでした。閉じてからもう一度お試しください。"
 }
