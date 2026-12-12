@@ -41,7 +41,8 @@ async function exportPages() {
                 .replace('href="/"', 'href="./"')
                 .replace('href="./icons"', 'href="./icons/"')
                 .replace("location.reload();", 'location.href = chosenLang === "en" ? "./" : "./index-" + chosenLang + ".html";');
-            if (/\(\([\w-]+\)\)/.test(html)) throw new Error("Unexpanded template token in " + language);
+            const unresolved = [...new Set(html.match(/\(\([\w-]+\)\)/g) || [])];
+            if (unresolved.length) throw new Error("Unexpanded template tokens in " + language + ": " + unresolved.join(", "));
             fs.writeFileSync(path.join(dist, language === "en" ? "index.html" : "index-" + language + ".html"), html);
         }
 

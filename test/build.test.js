@@ -24,3 +24,17 @@ test("all browser and server JavaScript sources parse", () => {
         new vm.Script(fs.readFileSync(path.join(__dirname, "..", file), "utf8"), { filename: file });
     }
 });
+
+test("every page template token is defined in all supported languages", () => {
+    const root = path.join(__dirname, "..");
+    const html = fs.readFileSync(path.join(root, "generator.html"), "utf8");
+    const dynamic = new Set(["lang", "version", "icons-length"]);
+    const keys = [...new Set([...html.matchAll(/\(\(([\w-]+)\)\)/g)].map(match => match[1]))];
+    const english = JSON.parse(fs.readFileSync(path.join(root, "winerr-lang/en.json"), "utf8"));
+    for (const language of ["en", "ru", "uk", "ja"]) {
+        const translations = { ...english, ...JSON.parse(fs.readFileSync(path.join(root, "winerr-lang", language + ".json"), "utf8")) };
+        for (const key of keys) {
+            assert.ok(dynamic.has(key) || typeof translations[key] === "string", language + ": missing template key " + key);
+        }
+    }
+});
